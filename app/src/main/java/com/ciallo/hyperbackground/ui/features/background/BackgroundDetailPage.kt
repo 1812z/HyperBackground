@@ -1,5 +1,7 @@
 package com.ciallo.hyperbackground.ui.features.background
 
+import com.ciallo.hyperbackground.background.config.BackgroundSourceMode
+import com.ciallo.hyperbackground.ui.components.BackgroundSourceSettings
 import com.ciallo.hyperbackground.ui.components.PreferenceVisibility
 import com.ciallo.hyperbackground.ui.features.featureIcon
 import androidx.compose.foundation.layout.Column
@@ -40,7 +42,7 @@ fun BackgroundDetailPage(
     openGlobal: () -> Unit,
 ) {
     val config = activity.config
-    val unified = config.getBoolean(BackgroundContract.UNIFIED, false)
+    val unified = remember(revision) { config.getBoolean(BackgroundContract.UNIFIED, false) }
     FeatureList(modifier, padding) {
         item(key = "background-selection") {
             SectionTitle(stringResource(R.string.bg_options))
@@ -57,26 +59,34 @@ fun BackgroundDetailPage(
             AppCard(Modifier.fillMaxWidth()) {
                 if (slot == BackgroundContract.MMS) {
                     // 短信大通道：主页背景（列表/验证码/设置页）与聊天背景（会话/新建页）两个二级槽位；
-                    BackgroundPickerPreference(
+                    BackgroundSourceSettings(
                         activity = activity,
                         slot = BackgroundContract.MMS,
+                        sourceTitle = stringResource(R.string.background_source_home),
                         title = stringResource(R.string.mms_set_home_bg),
                     )
-                    BackgroundPickerPreference(
+                    BackgroundSourceSettings(
                         activity = activity,
                         slot = BackgroundContract.MMS_CHAT,
+                        sourceTitle = stringResource(R.string.background_source_chat),
                         title = stringResource(R.string.mms_set_chat_bg),
                     )
                 } else {
-                    BackgroundPickerPreference(activity = activity, slot = slot, title = stringResource(R.string.bg_parameters))
+                    BackgroundSourceSettings(activity = activity, slot = slot, title = stringResource(R.string.bg_parameters))
                 }
             }
             }
         }
         if (slot == BackgroundContract.HOME) {
             item {
-                SectionTitle(stringResource(R.string.home_scale_title))
-                HomeScaleCard(activity)
+                val source = remember(slot, revision) { config.backgroundSource(slot) }
+                val explicitImage = !unified && (source == BackgroundSourceMode.CUSTOM ||
+                    source == BackgroundSourceMode.RANDOM) &&
+                    remember(slot, revision) { config.currentBackgroundFile(slot).isFile }
+                PreferenceVisibility(explicitImage) {
+                    SectionTitle(stringResource(R.string.home_scale_title))
+                    HomeScaleCard(activity)
+                }
             }
         }
         if (slot == BackgroundContract.CONTACTS) {

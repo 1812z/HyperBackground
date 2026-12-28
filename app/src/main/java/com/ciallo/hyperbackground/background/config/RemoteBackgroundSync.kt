@@ -11,8 +11,8 @@ internal object RemoteBackgroundSync {
         preferences: SharedPreferences,
         backgroundsDir: File,
         service: XposedService,
+        backgroundFile: (String) -> File,
     ) {
-        fun backgroundFile(slot: String) = File(backgroundsDir, "$slot.bin")
         fun randomBackgroundFile(slot: String) = File(backgroundsDir, "$slot.random.bin")
         val mediaSlots = listOf(
             BackgroundContract.HOME, BackgroundContract.DEVICE, BackgroundContract.GLOBAL,
@@ -67,9 +67,11 @@ internal object RemoteBackgroundSync {
                 val file = if (random) randomBackgroundFile(slot) else backgroundFile(slot)
                 val size = (if (random) BackgroundContract.RANDOM_SIZE_PREFIX else BackgroundContract.SIZE_PREFIX) + slot
                 val modified = (if (random) BackgroundContract.RANDOM_MODIFIED_PREFIX else BackgroundContract.MODIFIED_PREFIX) + slot
-                if (file.isFile && previous[size] == file.length() && previous[modified] == file.lastModified()) continue
+                val pendingAdoption = !random && preferences.getBoolean(LegacySettingsMedia.pendingKey(slot), false)
+                if (!pendingAdoption && file.isFile && previous[size] == file.length() && previous[modified] == file.lastModified()) continue
                 if (!file.isFile && size !in previous) continue
                 syncMedia(BackgroundContract.remoteMediaName(slot, random), file.takeIf(File::isFile), service)
+                if (pendingAdoption) preferences.edit().remove(LegacySettingsMedia.pendingKey(slot)).apply()
             }
         }
         copyPreferences(preferences, remote)

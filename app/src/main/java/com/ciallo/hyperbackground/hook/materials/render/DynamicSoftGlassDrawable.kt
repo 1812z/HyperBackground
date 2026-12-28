@@ -4,6 +4,7 @@ import com.ciallo.hyperbackground.hook.materials.glow.CardTouchGlow
 import com.ciallo.hyperbackground.hook.materials.glow.GlowSurface
 
 import com.ciallo.hyperbackground.appearance.SoftGlassParams
+import com.ciallo.hyperbackground.appearance.CardCornerSettings
 import com.ciallo.hyperbackground.hook.runtime.bridge.getAdditionalInstanceField
 import com.ciallo.hyperbackground.hook.runtime.bridge.setAdditionalInstanceField
 
@@ -48,6 +49,7 @@ internal class DynamicSoftGlassDrawable(
     private var host: WeakReference<View>? = null
     private var cursor = 0
     private var config = SoftGlassParams()
+    var cardCorners = CardCornerSettings()
     private var density = 1f
     private var failed = false
     private val glowOwner = Any()
@@ -92,18 +94,19 @@ internal class DynamicSoftGlassDrawable(
     override fun drawGroup(canvas: Canvas, rect: RectF, path: Path) {
         if (rect.isEmpty) return
         val slot = cursor++
+        val knownShape = cardShape.read(rect, slot, path)
+        val resolvedPath = if (knownShape) cardShape.applyCustomPath(rect, path, cardCorners, density) else path
         val api = BionicsGlassMaterial.glassApi
         if (canvas.isHardwareAccelerated && api != null && !failed && slot < MAX_GROUP_NODES) {
             try {
                 val node = nodes.getOrNull(slot) ?: GlassNode(context, api).also(nodes::add)
-                val knownShape = cardShape.read(rect, slot)
                 node.draw(
-                    canvas, rect, path, config, density, tint.color,
+                    canvas, rect, resolvedPath, config, density, tint.color,
                     if (knownShape) cardShape.radius else -1f,
                     !knownShape || cardShape.topRounded,
                     !knownShape || cardShape.bottomRounded,
                 )
-                glow?.drawGroup(canvas, rect, path)
+                glow?.drawGroup(canvas, rect, resolvedPath)
                 return
             } catch (error: Throwable) {
                 failed = true
@@ -112,8 +115,8 @@ internal class DynamicSoftGlassDrawable(
                 host?.get()?.postInvalidateOnAnimation()
             }
         }
-        canvas.drawPath(path, tint)
-        glow?.drawGroup(canvas, rect, path)
+        canvas.drawPath(resolvedPath, tint)
+        glow?.drawGroup(canvas, rect, resolvedPath)
     }
 
     override fun draw(canvas: Canvas) { canvas.drawRect(bounds, tint) }

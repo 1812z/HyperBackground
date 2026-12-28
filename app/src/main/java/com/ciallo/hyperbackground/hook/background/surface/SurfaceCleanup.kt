@@ -39,7 +39,7 @@ internal fun adaptOpaqueSurfaces(view: View?, enabled: Boolean, contentRoot: Vie
     if (view == null || view === skip ||
         view.getAdditionalInstanceField(DialpadBackdropView.OWNED_VIEW_FIELD) == true ||
         isTransientPopup(view)) return
-    if (view !== contentRoot) {
+    if (view !== contentRoot && !com.ciallo.hyperbackground.hook.targets.messaging.MmsVerificationCards.owns(view)) {
         try {
             if (enabled) {
                 val bg = view.background

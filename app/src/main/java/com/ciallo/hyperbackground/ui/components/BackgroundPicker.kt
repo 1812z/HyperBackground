@@ -1,5 +1,6 @@
 package com.ciallo.hyperbackground.ui.components
 
+import androidx.compose.runtime.LaunchedEffect
 import com.ciallo.hyperbackground.ui.features.featureIcon
 import android.graphics.ImageDecoder
 import android.media.MediaMetadataRetriever
@@ -58,16 +59,27 @@ fun BackgroundPickerPreference(
     summary: String? = null,
     // Dialpad blur is configured separately. Its image-specific framing uses additionalParameters.
     showBlurControls: Boolean = true,
+    showPicker: Boolean = true,
+    showParameters: Boolean = true,
     additionalParameters: (@Composable () -> Unit)? = null,
 ) {
     val config = activity.config
     val revision = activity.revision
-    val currentFile = remember(slot, revision) {
-        if (slot == null) config.currentUiBackgroundFile() else config.currentBackgroundFile(slot)
+    val currentFile = remember(slot, revision, showPicker) {
+        if (showPicker) {
+            if (slot == null) config.uiBackgroundFile else config.backgroundFile(slot)
+        } else {
+            if (slot == null) config.currentUiBackgroundFile() else config.currentBackgroundFile(slot)
+        }
     }
-    val hasBackground = remember(currentFile, revision) { currentFile.isFile }
-    val currentMime = remember(slot, revision) {
-        if (slot == null) config.currentUiBackgroundMime() else config.currentBackgroundMime(slot)
+    val hasBackground = remember(currentFile, revision, showPicker) { currentFile.isFile }
+    val currentMime = remember(slot, revision, showPicker) {
+        if (showPicker) {
+            if (slot == null) config.getString(BackgroundContract.UI_BG_MIME, "image/*")
+            else config.backgroundMime(slot)
+        } else {
+            if (slot == null) config.currentUiBackgroundMime() else config.currentBackgroundMime(slot)
+        }
     }
     var showDialog by remember { mutableStateOf(false) }
     var selectedUri by remember { mutableStateOf<Uri?>(null) }
@@ -109,15 +121,24 @@ fun BackgroundPickerPreference(
         }
     }
 
-    SettingsActionWithArrow(
-        title = entryTitle,
-        icon = featureIcon(R.string.bg_title),
-        summary = entrySummary,
-        onClick = { showDialog = true },
-    )
+    LaunchedEffect(showPicker) {
+        if (!showPicker) {
+            showDialog = false
+            selectedUri = null
+            selectedMime = null
+        }
+    }
+    PreferenceVisibility(showPicker) {
+        SettingsActionWithArrow(
+            title = entryTitle,
+            icon = featureIcon(R.string.bg_title),
+            summary = entrySummary,
+            onClick = { showDialog = true },
+        )
+    }
     // The stored effective file, not the transient picker URI, controls expansion; failed or
     // cancelled imports leave the previous state unchanged. Fixed random backgrounds remain valid.
-    PreferenceVisibility(hasBackground) {
+    PreferenceVisibility(showParameters && hasBackground) {
         SliderPreference(
             label = stringResource(R.string.opacity),
             value = opacity,
@@ -175,7 +196,7 @@ fun BackgroundPickerPreference(
     WindowDialog(
         title = entryTitle,
         summary = stringResource(R.string.background_dialog_summary),
-        show = showDialog,
+        show = showDialog && showPicker,
         onDismissRequest = {
             showDialog = false
             selectedUri = null

@@ -26,19 +26,24 @@ internal fun FeatureDetail(activity: MainActivity, route: String, open: (String)
     }
     val scopedPackage = route.takeIf { it.startsWith(FeatureRoutes.SCOPE_DETAIL) }?.removePrefix(FeatureRoutes.SCOPE_DETAIL)
     val colorPackage = route.takeIf { it.startsWith(FeatureRoutes.COLOR_APP) }?.removePrefix(FeatureRoutes.COLOR_APP)
-    val appPackage = scopedPackage ?: colorPackage
+    val wallpaperPackage = route.takeIf { it.startsWith(FeatureRoutes.APP_BACKGROUND) }
+        ?.removePrefix(FeatureRoutes.APP_BACKGROUND)
+        ?.takeIf { BackgroundContract.isAppSlot(BackgroundContract.appSlot(it)) }
+    val appPackage = scopedPackage ?: colorPackage ?: wallpaperPackage
     val title = if (appPackage != null) scopedAppLabel(activity, appPackage) else stringResource(when (route) {
         FeatureRoutes.BACKGROUNDS -> R.string.bg_title
         FeatureRoutes.SETTINGS_APP -> R.string.nav_settings
         FeatureRoutes.SETTINGS_HOME -> R.string.background_home
         FeatureRoutes.CONTACTS_APP -> R.string.background_contacts
         FeatureRoutes.SMS_APP -> R.string.background_mms
+        FeatureRoutes.CALENDAR_APP -> R.string.background_calendar
         FeatureRoutes.DEVICE_CARD -> R.string.device_card_title
         FeatureRoutes.DEVICE_INFO -> R.string.device_info_title
         FeatureRoutes.TOP -> R.string.top_gradient
         FeatureRoutes.BOTTOM -> R.string.bottom_gradient
         FeatureRoutes.RANDOM -> R.string.random_background
         FeatureRoutes.COLOR_ADJUSTMENT -> R.string.feature_color_adjustment
+        FeatureRoutes.CARD_CUSTOMIZATION -> R.string.card_customization_title
         else -> R.string.app_scope_title
     })
 
@@ -52,10 +57,11 @@ internal fun FeatureDetail(activity: MainActivity, route: String, open: (String)
                     FeatureLink(R.string.device_info_title, FeatureRoutes.DEVICE_INFO, open)
                 } }
             }
-            FeatureRoutes.SETTINGS_HOME, FeatureRoutes.CONTACTS_APP, FeatureRoutes.SMS_APP -> {
+            FeatureRoutes.SETTINGS_HOME, FeatureRoutes.CONTACTS_APP, FeatureRoutes.SMS_APP, FeatureRoutes.CALENDAR_APP -> {
                 val slot = when (route) {
                     FeatureRoutes.SETTINGS_HOME -> BackgroundContract.HOME
                     FeatureRoutes.CONTACTS_APP -> BackgroundContract.CONTACTS
+                    FeatureRoutes.CALENDAR_APP -> BackgroundContract.CALENDAR
                     else -> BackgroundContract.MMS
                 }
                 BackgroundDetailPage(activity, padding = padding, slot = slot, revision = activity.revision,
@@ -66,9 +72,14 @@ internal fun FeatureDetail(activity: MainActivity, route: String, open: (String)
             FeatureRoutes.TOP, FeatureRoutes.BOTTOM -> GradientPage(activity, padding, top = route == FeatureRoutes.TOP)
             FeatureRoutes.RANDOM -> RandomBackgroundPage(activity, padding = padding)
             FeatureRoutes.COLOR_ADJUSTMENT -> ColorAdjustmentPage(activity, padding, open)
+            FeatureRoutes.CARD_CUSTOMIZATION -> CardCustomizationPage(activity, padding)
             FeatureRoutes.APP_SCOPE -> AppScopePage(activity, padding = padding) { open(FeatureRoutes.scope(it)) }
             else -> when {
                 !scopedPackage.isNullOrBlank() -> AppScopeDetailPage(activity, scopedPackage, padding = padding)
+                wallpaperPackage != null -> BackgroundDetailPage(
+                    activity, padding = padding, slot = BackgroundContract.settingsSlotForApp(wallpaperPackage),
+                    revision = activity.revision, openGlobal = { open(FeatureRoutes.BACKGROUNDS) },
+                )
                 !colorPackage.isNullOrBlank() -> AppColorPage(activity, padding, colorPackage, open)
                 else -> Unit
             }

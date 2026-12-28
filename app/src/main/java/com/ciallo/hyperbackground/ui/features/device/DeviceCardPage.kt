@@ -1,5 +1,8 @@
 package com.ciallo.hyperbackground.ui.features.device
 
+import androidx.compose.runtime.remember
+import com.ciallo.hyperbackground.background.config.BackgroundSourceMode
+import com.ciallo.hyperbackground.ui.components.BackgroundSourceSettings
 import com.ciallo.hyperbackground.ui.components.PreferenceVisibility
 import com.ciallo.hyperbackground.ui.features.featureIcon
 import androidx.compose.foundation.layout.PaddingValues
@@ -65,19 +68,35 @@ fun DeviceCardPage(
         // 原「我的设备背景」通道并入本页：复用带预览+透明度的 BackgroundPickerPreference（DEVICE 槽位）。
         item {
             AppCard(Modifier.fillMaxWidth()) {
-                BackgroundPickerPreference(
-                    activity = activity,
-                    slot = BackgroundContract.DEVICE,
-                    title = stringResource(R.string.bg_parameters),
-                    summary = stringResource(R.string.dynamic_background_summary),
-                )
-                PreferenceSwitch(
-                    title = stringResource(R.string.device_background_preload),
-                    icon = featureIcon(R.string.device_background_preload),
-                    summary = stringResource(R.string.device_background_preload_summary),
-                    checked = appearance.deviceBackgroundPreload,
-                    onCheckedChange = { value -> update { it.copy(deviceBackgroundPreload = value) } },
-                )
+                val revision = activity.revision
+                val unified = remember(revision) { activity.config.getBoolean(BackgroundContract.UNIFIED, false) }
+                val source = remember(revision) { activity.config.backgroundSource(BackgroundContract.DEVICE) }
+                val explicitImage = remember(revision) { activity.config.currentBackgroundFile(BackgroundContract.DEVICE).isFile }
+                PreferenceVisibility(!unified) {
+                    BackgroundSourceSettings(
+                        activity = activity,
+                        slot = BackgroundContract.DEVICE,
+                        title = stringResource(R.string.bg_parameters),
+                        summary = stringResource(R.string.dynamic_background_summary),
+                    )
+                }
+                PreferenceVisibility(unified) {
+                    top.yukonga.miuix.kmp.basic.BasicComponent(
+                        title = stringResource(R.string.one_background),
+                        summary = stringResource(R.string.background_global_summary),
+                        insideMargin = com.ciallo.hyperbackground.ui.components.SettingsItemMargin,
+                    )
+                }
+                PreferenceVisibility(!unified && explicitImage &&
+                    (source == BackgroundSourceMode.CUSTOM || source == BackgroundSourceMode.RANDOM)) {
+                    PreferenceSwitch(
+                        title = stringResource(R.string.device_background_preload),
+                        icon = featureIcon(R.string.device_background_preload),
+                        summary = stringResource(R.string.device_background_preload_summary),
+                        checked = appearance.deviceBackgroundPreload,
+                        onCheckedChange = { value -> update { it.copy(deviceBackgroundPreload = value) } },
+                    )
+                }
             }
         }
 

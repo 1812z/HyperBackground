@@ -62,10 +62,13 @@ internal const val KEY_DARK_SOFT_GLASS = "dark_soft_glass"
 internal const val KEY_CARD_DARK_FOLLOWS_LIGHT = "card_dark_follows_light"
 // 组件作用域：动态适配按组件类型（分组卡片 / 独立卡片 / 弹窗 / 搜索框）分别控制是否套用材质。
 internal const val KEY_COMPONENT_GROUP_CARD = "component_group_card"
+internal const val KEY_PRESERVE_CARD_ACCENT = "component_preserve_card_accent"
 internal const val KEY_COMPONENT_STANDALONE_CARD = "component_standalone_card"
 internal const val KEY_COMPONENT_POPUP = "component_popup"
+internal const val KEY_COMPONENT_BOTTOM_SHEET = "component_bottom_sheet"
 internal const val KEY_COMPONENT_SEARCH = "component_search"
 internal const val KEY_COMPONENT_FLOATING_BAR = "component_floating_bar"
+internal const val KEY_COMPONENT_FLOATING_NAV_BAR = "component_floating_nav_bar"
 internal const val KEY_COMPONENT_TOP_BAR_BUTTON = "component_top_bar_button"
 // 全局壁纸：把 GLOBAL 槽位的背景图套用到作用域内各应用的大页面（默认开启；未配置壁纸时由 UI 提示）。
 internal const val KEY_COMPONENT_GLOBAL_WALLPAPER = "component_global_wallpaper"
@@ -79,6 +82,11 @@ const val CARD_BACKGROUND_SYSTEM = -1
 const val CARD_BACKGROUND_COLOR = 0
 const val CARD_BACKGROUND_FROST = 1
 const val CARD_BACKGROUND_SOFT_GLASS = 2
+const val CARD_BACKGROUND_LIQUID = 3
+internal const val KEY_CARD_CORNER_ENABLED = "card_corner_enabled"
+internal const val KEY_CARD_CORNER_RADIUS_DP = "card_corner_radius_dp"
+internal const val KEY_LIGHT_LIQUID = "light_liquid_glass"
+internal const val KEY_DARK_LIQUID = "dark_liquid_glass"
 internal const val DEFAULT_LIGHT_CARD_COLOR = -1 // #FFFFFFFF
 internal const val DEFAULT_DARK_CARD_COLOR = -14671580 // #FF202124
 internal const val DEFAULT_LIGHT_FROST_COLOR = 0x66FFFFFF
@@ -180,15 +188,21 @@ data class SettingsAppearanceSettings(
     val darkFrostColor: Int = DEFAULT_DARK_FROST_COLOR,
     val lightCardBlur: Int = DEFAULT_CARD_BLUR,
     val darkCardBlur: Int = DEFAULT_CARD_BLUR,
+    val cardCorners: CardCornerSettings = CardCornerSettings(),
+    val lightLiquidGlass: LiquidGlassParams = LiquidGlassParams(),
+    val darkLiquidGlass: LiquidGlassParams = LiquidGlassParams(),
     val lightSoftGlass: SoftGlassParams = SoftGlassParams(),
     val darkSoftGlass: SoftGlassParams = SoftGlassParams(),
     val cardDarkFollowsLight: Boolean = false,
     val componentGroupCard: Boolean = true,
+    val preserveCardAccent: Boolean = true,
     val componentStandaloneCard: Boolean = true,
     val componentPopup: Boolean = true,
+    val componentBottomSheet: Boolean = true,
     val componentSearch: Boolean = true,
-    val componentFloatingBar: Boolean = true,
-    val componentTopBarButton: Boolean = false,
+    val componentFloatingBar: Boolean = false,
+    val componentFloatingNavBar: Boolean = true,
+    val componentTopBarButton: Boolean = true,
     val componentGlobalWallpaper: Boolean = true,
     val componentLayoutCleanup: Boolean = false,
     val disabledAppScopes: Set<String> = emptySet(),
@@ -265,7 +279,7 @@ data class SettingsAppearanceSettings(
     )
 
     fun withCardMaterialType(dark: Boolean, type: Int): SettingsAppearanceSettings {
-        require(type in CARD_BACKGROUND_SYSTEM..CARD_BACKGROUND_SOFT_GLASS)
+        require(type in CARD_BACKGROUND_SYSTEM..CARD_BACKGROUND_LIQUID)
         if (dark) return copy(darkCardBackgroundMode = type)
         return copy(
             customCardEnabled = type != CARD_BACKGROUND_SYSTEM,
@@ -337,24 +351,30 @@ internal fun SharedPreferences.toSettingsAppearance() = SettingsAppearanceSettin
     darkCardColor = getInt(KEY_DARK_CARD_COLOR, DEFAULT_DARK_CARD_COLOR),
     cardBackgroundMode = getInt(KEY_CARD_BACKGROUND_MODE, CARD_BACKGROUND_COLOR),
     darkCardBackgroundMode = if (contains(KEY_DARK_CARD_BACKGROUND_MODE))
-        getInt(KEY_DARK_CARD_BACKGROUND_MODE, CARD_BACKGROUND_SYSTEM).takeIf { it in CARD_BACKGROUND_SYSTEM..CARD_BACKGROUND_SOFT_GLASS } else null,
+        getInt(KEY_DARK_CARD_BACKGROUND_MODE, CARD_BACKGROUND_SYSTEM).takeIf { it in CARD_BACKGROUND_SYSTEM..CARD_BACKGROUND_LIQUID } else null,
     lightFrostColor = getInt(KEY_LIGHT_FROST_COLOR, DEFAULT_LIGHT_FROST_COLOR),
     darkFrostColor = getInt(KEY_DARK_FROST_COLOR, DEFAULT_DARK_FROST_COLOR),
     lightCardBlur = getInt(KEY_LIGHT_CARD_BLUR, DEFAULT_CARD_BLUR),
     darkCardBlur = getInt(KEY_DARK_CARD_BLUR, DEFAULT_CARD_BLUR),
+    cardCorners = CardCornerSettings(getBoolean(KEY_CARD_CORNER_ENABLED, false), getInt(KEY_CARD_CORNER_RADIUS_DP, CardCornerSettings.DEFAULT_DP)).normalized(),
+    lightLiquidGlass = LiquidGlassParams.decode(getString(KEY_LIGHT_LIQUID, null)),
+    darkLiquidGlass = LiquidGlassParams.decode(getString(KEY_DARK_LIQUID, null)),
     lightSoftGlass = decodeSoftGlass(getString(KEY_LIGHT_SOFT_GLASS, null)),
     darkSoftGlass = decodeSoftGlass(getString(KEY_DARK_SOFT_GLASS, null)),
     cardDarkFollowsLight = getBoolean(KEY_CARD_DARK_FOLLOWS_LIGHT, false),
     componentGroupCard = getBoolean(KEY_COMPONENT_GROUP_CARD, true),
+    preserveCardAccent = getBoolean(KEY_PRESERVE_CARD_ACCENT, true),
     componentStandaloneCard = getBoolean(KEY_COMPONENT_STANDALONE_CARD, true),
     componentPopup = getBoolean(KEY_COMPONENT_POPUP, true),
+    componentBottomSheet = getBoolean(KEY_COMPONENT_BOTTOM_SHEET,getBoolean(KEY_COMPONENT_POPUP,true)),
     componentSearch = getBoolean(KEY_COMPONENT_SEARCH, true),
-    componentFloatingBar = getBoolean(KEY_COMPONENT_FLOATING_BAR, true),
-    componentTopBarButton = getBoolean(KEY_COMPONENT_TOP_BAR_BUTTON, false),
+    componentFloatingBar = getBoolean(KEY_COMPONENT_FLOATING_BAR, false),
+    componentFloatingNavBar = getBoolean(KEY_COMPONENT_FLOATING_NAV_BAR,getBoolean(KEY_COMPONENT_FLOATING_BAR,true)),
+    componentTopBarButton = getBoolean(KEY_COMPONENT_TOP_BAR_BUTTON, true),
     componentGlobalWallpaper = getBoolean(KEY_COMPONENT_GLOBAL_WALLPAPER, true),
     componentLayoutCleanup = getBoolean(KEY_COMPONENT_LAYOUT_CLEANUP, false),
     disabledAppScopes = getStringSet(KEY_APP_SCOPE_DISABLED, emptySet())?.toSet().orEmpty(),
-    disabledAppComponents = getStringSet(KEY_APP_COMPONENT_DISABLED, emptySet())?.toSet().orEmpty(),
+    disabledAppComponents = ComponentKeys.migrateExclusions(getStringSet(KEY_APP_COMPONENT_DISABLED, emptySet())?.toSet().orEmpty(),contains(KEY_COMPONENT_BOTTOM_SHEET),contains(KEY_COMPONENT_FLOATING_NAV_BAR)),
     tutorialCardEnabled = getBoolean(KEY_TUTORIAL_CARD_ENABLED, false),
     tutorialCardTitle = getString(KEY_TUTORIAL_CARD_TITLE, "").orEmpty(),
     tutorialCardSlogan = getString(KEY_TUTORIAL_CARD_SLOGAN, "").orEmpty(),
@@ -433,10 +453,13 @@ private fun SettingsAppearanceSettings.normalized() = copy(
     logoMode = logoMode.coerceIn(LOGO_MODE_SYSTEM, LOGO_MODE_KEEP_ADVANCED_MATERIAL),
     logoScale = logoScale.coerceIn(50, 200),
     lightCardOpacity = lightCardOpacity.coerceIn(0, 100),
-    cardBackgroundMode = cardBackgroundMode.coerceIn(CARD_BACKGROUND_COLOR, CARD_BACKGROUND_SOFT_GLASS),
-    darkCardBackgroundMode = darkCardBackgroundMode?.takeIf { it in CARD_BACKGROUND_SYSTEM..CARD_BACKGROUND_SOFT_GLASS },
+    cardBackgroundMode = cardBackgroundMode.coerceIn(CARD_BACKGROUND_COLOR, CARD_BACKGROUND_LIQUID),
+    darkCardBackgroundMode = darkCardBackgroundMode?.takeIf { it in CARD_BACKGROUND_SYSTEM..CARD_BACKGROUND_LIQUID },
     lightCardBlur = lightCardBlur.coerceIn(0, 80),
     darkCardBlur = darkCardBlur.coerceIn(0, 80),
+    cardCorners = cardCorners.normalized(),
+    lightLiquidGlass = lightLiquidGlass.normalized(),
+    darkLiquidGlass = darkLiquidGlass.normalized(),
     lightSoftGlass = lightSoftGlass.normalized(),
     darkSoftGlass = darkSoftGlass.normalized(),
     tutorialCardImageScale = tutorialCardImageScale.coerceIn(40, 200),
@@ -516,14 +539,21 @@ private fun SharedPreferences.writeSettingsAppearance(value: SettingsAppearanceS
         .putInt(KEY_DARK_FROST_COLOR, value.darkFrostColor)
         .putInt(KEY_LIGHT_CARD_BLUR, value.lightCardBlur)
         .putInt(KEY_DARK_CARD_BLUR, value.darkCardBlur)
+        .putBoolean(KEY_CARD_CORNER_ENABLED, value.cardCorners.enabled)
+        .putInt(KEY_CARD_CORNER_RADIUS_DP, value.cardCorners.radiusDp)
+        .putString(KEY_LIGHT_LIQUID, value.lightLiquidGlass.encode())
+        .putString(KEY_DARK_LIQUID, value.darkLiquidGlass.encode())
         .putString(KEY_LIGHT_SOFT_GLASS, value.lightSoftGlass.encodeSoftGlass())
         .putString(KEY_DARK_SOFT_GLASS, value.darkSoftGlass.encodeSoftGlass())
         .putBoolean(KEY_CARD_DARK_FOLLOWS_LIGHT, value.cardDarkFollowsLight)
         .putBoolean(KEY_COMPONENT_GROUP_CARD, value.componentGroupCard)
+        .putBoolean(KEY_PRESERVE_CARD_ACCENT, value.preserveCardAccent)
         .putBoolean(KEY_COMPONENT_STANDALONE_CARD, value.componentStandaloneCard)
         .putBoolean(KEY_COMPONENT_POPUP, value.componentPopup)
+        .putBoolean(KEY_COMPONENT_BOTTOM_SHEET, value.componentBottomSheet)
         .putBoolean(KEY_COMPONENT_SEARCH, value.componentSearch)
         .putBoolean(KEY_COMPONENT_FLOATING_BAR, value.componentFloatingBar)
+        .putBoolean(KEY_COMPONENT_FLOATING_NAV_BAR, value.componentFloatingNavBar)
         .putBoolean(KEY_COMPONENT_TOP_BAR_BUTTON, value.componentTopBarButton)
         .putBoolean(KEY_COMPONENT_GLOBAL_WALLPAPER, value.componentGlobalWallpaper)
         .putBoolean(KEY_COMPONENT_LAYOUT_CLEANUP, value.componentLayoutCleanup)
@@ -618,8 +648,10 @@ fun SettingsAppearanceSettings.componentEnabled(component: String): Boolean = wh
     ComponentKeys.GROUP_CARD -> componentGroupCard
     ComponentKeys.STANDALONE_CARD -> componentStandaloneCard
     ComponentKeys.POPUP -> componentPopup
+    ComponentKeys.BOTTOM_SHEET -> componentBottomSheet
     ComponentKeys.SEARCH -> componentSearch
     ComponentKeys.FLOATING_BAR -> componentFloatingBar
+    ComponentKeys.FLOATING_NAV_BAR -> componentFloatingNavBar
     ComponentKeys.TOP_BAR_BUTTON -> componentTopBarButton
     ComponentKeys.GLOBAL_WALLPAPER -> componentGlobalWallpaper
     ComponentKeys.LAYOUT_CLEANUP -> componentLayoutCleanup

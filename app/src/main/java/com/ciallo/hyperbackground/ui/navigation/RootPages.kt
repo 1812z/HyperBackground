@@ -88,7 +88,6 @@ internal fun MainActivity.RootPages(open: (String) -> Unit, active: Boolean, pag
                     else -> AboutPage(
                         activity = this@RootPages, padding = bottomPadding,
                         onOpenChangelog = { open(ShellRoutes.CHANGELOG) },
-                        onOpenDonate = { open(ShellRoutes.DONATE) },
                         active = active && pagerState.settledPage == page,
                     )
                 }

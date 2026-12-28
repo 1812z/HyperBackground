@@ -4,6 +4,8 @@ import com.ciallo.hyperbackground.hook.materials.glow.CardTouchGlow
 
 import com.ciallo.hyperbackground.hook.materials.lifecycle.MaterialHookDomains
 
+import com.ciallo.hyperbackground.hook.materials.liquid.LiquidCardDrawable
+import com.ciallo.hyperbackground.appearance.CARD_BACKGROUND_LIQUID
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.drawable.Drawable
@@ -15,6 +17,7 @@ import com.ciallo.hyperbackground.hook.runtime.HookRuntime
 import com.ciallo.hyperbackground.appearance.CARD_BACKGROUND_COLOR
 import com.ciallo.hyperbackground.appearance.CARD_BACKGROUND_SOFT_GLASS
 import com.ciallo.hyperbackground.hook.materials.card.CardOutlines.installCardOutline
+import com.ciallo.hyperbackground.hook.materials.card.CardOutlines.requestedRadius
 import com.ciallo.hyperbackground.hook.materials.card.CardOutlines.restoreCardOutline
 import com.ciallo.hyperbackground.hook.materials.card.DynamicCardBackgroundHook.palette
 import com.ciallo.hyperbackground.hook.materials.card.StandaloneCardHooks.withStandaloneWrite
@@ -39,6 +42,7 @@ internal object CustomCardMaterials {
         var originalClipping = false
         var outlineInstalled = false
         var outlineListener: View.OnLayoutChangeListener? = null
+        var liquid: LiquidCardDrawable? = null
         var material = CUSTOM_MATERIAL_NONE
         var signature = -1
         var attachPending = false
@@ -114,9 +118,25 @@ internal object CustomCardMaterials {
             return
         }
         spec.signature = signature
+        spec.liquid?.dispose(); spec.liquid = null
         CardTouchGlow.unbind(view)
         val dark = night && !colors.darkFollowsLight
         val density = view.resources.displayMetrics.density
+        // Keep the supplied radius in spec for native restoration on disable; only this
+        // verified card's actual material and press mask use the selected override.
+        val effectiveCorner = if (colors.mode == CARD_BACKGROUND_LIQUID || colors.mode == CARD_BACKGROUND_SOFT_GLASS)
+            requestedRadius(view, cornerRadiusPx, colors.cardCorners) else cornerRadiusPx
+        if (colors.mode == CARD_BACKGROUND_LIQUID) {
+            if (spec.material == CUSTOM_MATERIAL_GLASS) DynamicSoftGlassDrawable.clearFromView(view)
+            if (spec.material == CUSTOM_MATERIAL_FROST) DynamicFrostDrawable.clearFromView(view)
+            val lens = LiquidCardDrawable(view, if (dark) colors.darkLiquidGlass else colors.lightLiquidGlass, effectiveCorner)
+            spec.liquid = lens
+            setCustomCardBackground(view, if (rippleColor == null) lens else
+                RippleDrawable(ColorStateList.valueOf(rippleColor), lens, roundedCardFill(-1, effectiveCorner, null)))
+            installCardOutline(view, spec, effectiveCorner)
+            spec.material = CUSTOM_MATERIAL_FLAT
+            return
+        }
         val frostColor = if (dark) colors.darkFrost else colors.lightFrost
         // 1) 柔光玻璃（Bionics API + 系统开关齐备才尝试）
         if (colors.mode == CARD_BACKGROUND_SOFT_GLASS &&
@@ -127,21 +147,21 @@ internal object CustomCardMaterials {
                 view,
                 roundedCardFill(
                     DynamicSoftGlassDrawable.materialTintColor(frostColor, config),
-                    cornerRadiusPx,
+                    effectiveCorner,
                     rippleColor,
                 ),
             )
             if (withStandaloneWrite { DynamicSoftGlassDrawable.applyToView(view, config, density) }) {
-                installCardOutline(view, spec, cornerRadiusPx)
+                installCardOutline(view, spec, effectiveCorner)
                 spec.material = CUSTOM_MATERIAL_GLASS
-                if (config.touchGlow) CardTouchGlow.bind(view, config, radius = cornerRadiusPx)
+                if (config.touchGlow) CardTouchGlow.bind(view, config, radius = effectiveCorner)
                 return
             }
             DynamicSoftGlassDrawable.clearFromView(view)
         }
         // 2) 磨砂（Gaussian blur）
         if (colors.mode != CARD_BACKGROUND_COLOR) {
-            setCustomCardBackground(view, roundedCardFill(frostColor, cornerRadiusPx, rippleColor))
+            setCustomCardBackground(view, roundedCardFill(frostColor, effectiveCorner, rippleColor))
             if (withStandaloneWrite {
                     DynamicFrostDrawable.applyToView(
                         view,
@@ -150,7 +170,7 @@ internal object CustomCardMaterials {
                     )
                 }
             ) {
-                installCardOutline(view, spec, cornerRadiusPx)
+                installCardOutline(view, spec, effectiveCorner)
                 spec.material = CUSTOM_MATERIAL_FROST
                 return
             }
@@ -169,6 +189,7 @@ internal object CustomCardMaterials {
     fun clearCustomCardMaterial(view: View) {
         CardTouchGlow.unbind(view)
         val spec = synchronized(customCards) { customCards[view] } ?: return
+        spec.liquid?.dispose(); spec.liquid = null
         spec.attachListener?.let(view::removeOnAttachStateChangeListener)
         spec.attachListener = null
         spec.attachPending = false
@@ -179,6 +200,12 @@ internal object CustomCardMaterials {
         DynamicSoftGlassDrawable.clearFromView(view)
         DynamicFrostDrawable.clearFromView(view)
         setCustomCardBackground(view, null)
+    }
+
+    /** Target adapters restore the original background after releasing their ownership. */
+    internal fun releaseCustomCardMaterial(view: View) {
+        clearCustomCardMaterial(view)
+        synchronized(customCards) { customCards.remove(view) }
     }
 
     private fun roundedCardFill(color: Int, cornerRadiusPx: Float, rippleColor: Int?): Drawable {

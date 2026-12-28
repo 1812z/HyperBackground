@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -35,8 +36,12 @@ private val COMPONENT_TEXT = mapOf(
         (R.string.component_standalone_card to R.string.component_standalone_card_summary),
     ComponentKeys.POPUP to
         (R.string.component_popup to R.string.component_popup_summary),
+    ComponentKeys.BOTTOM_SHEET to
+        (R.string.component_bottom_sheet to R.string.component_bottom_sheet_summary),
     ComponentKeys.SEARCH to
         (R.string.component_search to R.string.component_search_summary),
+    ComponentKeys.FLOATING_NAV_BAR to
+        (R.string.component_floating_nav_bar to R.string.component_floating_nav_bar_summary),
     ComponentKeys.FLOATING_BAR to
         (R.string.component_floating_bar to R.string.component_floating_bar_summary),
     ComponentKeys.TOP_BAR_BUTTON to
@@ -64,25 +69,26 @@ fun AppScopeDetailPage(
     padding: PaddingValues = PaddingValues(0.dp),
 ) {
     val appearance = activity.appearance
-    val appSlot = when (packageName) {
-        BackgroundContract.PACKAGE_SETTINGS -> BackgroundContract.HOME
-        BackgroundContract.PACKAGE_CONTACTS -> BackgroundContract.CONTACTS
-        BackgroundContract.PACKAGE_MMS -> BackgroundContract.MMS
-        else -> BackgroundContract.appSlot(packageName)
-    }
-    val globalWallpaperReady = activity.config.backgroundFile(appSlot).isFile ||
-        activity.config.currentBackgroundFile(BackgroundContract.GLOBAL).isFile
+    val appSlot = BackgroundContract.settingsSlotForApp(packageName)
+    val revision = activity.revision
+    val unified = remember(revision) { activity.config.getBoolean(BackgroundContract.UNIFIED, false) }
+    val globalWallpaperReady = remember(appSlot, revision) { activity.config.currentBackgroundFile(appSlot).isFile }
     val components = ComponentKeys.ALL.filter { appearance.componentEnabled(it) }
 
     FeatureList(modifier, padding) {
         item(key = "app-background") {
-            PreferenceVisibility(!activity.config.getBoolean(BackgroundContract.UNIFIED, false)) {
+            PreferenceVisibility(!unified) {
                 AppCard(Modifier.fillMaxWidth()) {
-                    com.ciallo.hyperbackground.ui.components.BackgroundPickerPreference(
-                        activity, appSlot, title = stringResource(R.string.bg_parameters),
+                    com.ciallo.hyperbackground.ui.components.BackgroundSourceSettings(
+                        activity, appSlot,
+                        sourceTitle = stringResource(if (appSlot == BackgroundContract.MMS) R.string.background_source_home else R.string.background_source_title),
+                        title = stringResource(R.string.bg_parameters),
                         summary = scopedAppLabel(activity, packageName))
                     if (appSlot == BackgroundContract.MMS) {
-                        com.ciallo.hyperbackground.ui.components.BackgroundPickerPreference(activity, BackgroundContract.MMS_CHAT, title = stringResource(R.string.mms_set_chat_bg))
+                        com.ciallo.hyperbackground.ui.components.BackgroundSourceSettings(
+                            activity, BackgroundContract.MMS_CHAT,
+                            sourceTitle = stringResource(R.string.background_source_chat),
+                            title = stringResource(R.string.mms_set_chat_bg))
                     }
                 }
             }

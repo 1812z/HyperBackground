@@ -15,7 +15,6 @@ import com.ciallo.hyperbackground.hook.background.log
 import com.ciallo.hyperbackground.hook.background.removeGlobal
 import com.ciallo.hyperbackground.hook.runtime.bridge.callMethod
 import com.ciallo.hyperbackground.hook.runtime.bridge.getAdditionalInstanceField
-import com.ciallo.hyperbackground.hook.runtime.bridge.getObjectField
 import com.ciallo.hyperbackground.hook.runtime.bridge.removeAdditionalInstanceField
 import com.ciallo.hyperbackground.hook.runtime.bridge.setAdditionalInstanceField
 
@@ -55,7 +54,7 @@ internal fun applyDevice(fragment: Any?) {
         }
         if (old != null && !old.media.loadFailed && old.media.sourceKey() == source.cacheKey()
             && old.media.parent != null && old.media.parent === old.backgroundView.parent
-            && fragment.getObjectField("mBgEffectView") === old.backgroundView
+            && SettingsSurfaceResolver.background(fragment) === old.backgroundView
         ) {
             if (old.media.hasRenderedFrame) {
                 old.backgroundView.visibility = View.INVISIBLE
@@ -66,7 +65,7 @@ internal fun applyDevice(fragment: Any?) {
             return
         }
         val rememberedVisibility = old?.originalVisibility ?: Int.MIN_VALUE
-        val field = fragment.getObjectField("mBgEffectView")
+        val field = SettingsSurfaceResolver.background(fragment)
         if (field !is View) return
         val backgroundView: View = field
         if (backgroundView.parent !is ViewGroup) return
@@ -138,11 +137,7 @@ private fun removeDeviceView(session: DeviceSession, restoreBackground: Boolean)
 }
 
 private fun stopOriginalShader(fragment: Any?, backgroundView: View) {
-    try {
-        val controller = fragment?.getObjectField("mBgEffectController")
-        if (controller != null) controller.callMethod("stop")
-    } catch (_: Throwable) {
-    }
+    fragment?.let(SettingsSurfaceResolver::stopController)
     try {
         backgroundView.setRenderEffect(null)
     } catch (_: Throwable) {

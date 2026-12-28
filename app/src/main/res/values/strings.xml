@@ -237,7 +237,6 @@
     <string name="update_latest_stable">Latest stable %1$s</string>
     <string name="update_failed">Update check failed</string>
     <string name="author">Creators</string>
-    <string name="coolapk">CoolApk</string>
     <string name="github">GitHub</string>
     <string name="donate">Buy me a coffee</string>
     <string name="donate_message">HyperBackground is free and always will be. If it saved you some trouble, a coffee is a lovely way to say thanks.</string>
@@ -260,7 +259,7 @@
     <string name="random_mode_boot">On boot only</string>
     <string name="random_mode_both">Manual &amp; boot</string>
     <string name="random_mode_page">On page open (next page)</string>
-    <string name="random_mode_page_hint">Apps share one image. Page requests within 15 seconds are combined. The next page uses the new image once ready.</string>
+    <string name="random_mode_page_hint">Apps share one random image. Opening a page can request a new image after the interval has elapsed. The next page uses the new image once ready; there is no background timer.</string>
     <string name="random_source_title">Image source</string>
     <string name="random_source_type">Source type</string>
     <string name="random_source_api">Online API</string>
@@ -329,6 +328,7 @@
         <item>com.miui.securitycenter</item><item>com.miui.powerkeeper</item><item>com.xiaomi.misettings</item>
         <item>com.android.contacts</item>
         <item>com.android.mms</item>
+        <item>com.android.calendar</item>
     </string-array>
     <string name="settings_card_background">Material customization</string>
     <string name="settings_card_custom">Solid color</string>
@@ -398,8 +398,12 @@
     <string name="component_top_bar_button">Top bar buttons</string>
     <string name="component_top_bar_button_summary">Apply the selected material and transparency to top bar buttons</string>
     <string name="component_popup_summary">Overflow menus and dropdown dialogs</string>
-    <string name="component_floating_bar">Floating action bar</string>
+    <string name="component_bottom_sheet">Bottom sheets</string>
+    <string name="component_bottom_sheet_summary">Customize bottom sheet panels</string>
+    <string name="component_floating_bar">Action button bar</string>
     <string name="component_floating_bar_summary">Suspended MIUIX action menus, such as the actions on app details pages</string>
+    <string name="component_floating_nav_bar">Floating navigation bar</string>
+    <string name="component_floating_nav_bar_summary">Floating bar for switching app pages</string>
     <string name="component_search">Search bar</string>
     <string name="component_search_summary">Soft glass on the Settings home search bar</string>
     <string name="app_scope_apps_title">Scoped apps</string>
@@ -495,4 +499,35 @@
 
     <string name="list_actions">List operations</string>
     <string name="color_code">Color code (#RRGGBB or #AARRGGBB)</string>
+
+    <string name="liquid_touch_wave">Touch ripple effect</string>
+    <string name="liquid_refraction_strength">Refraction strength</string>
+    <string name="liquid_highlight_strength">Highlight strength</string>
+    <string name="liquid_highlight_width">Highlight width</string>
+    <string name="liquid_edge_width">Edge width</string>
+    <string name="background_calendar">Calendar</string>
+
+    <string name="background_source_title">Background source</string>
+    <string name="background_source_custom">Custom</string>
+    <string name="background_source_home">Home background source</string>
+    <string name="background_source_chat">Chat background source</string>
+    <string name="random_active_source_count">Random backgrounds: %1$d</string>
+    <string name="component_preserve_card_accent">Preserve accent colors</string>
+    <string name="component_preserve_card_accent_summary">Keep accent card fills translucent on soft glass</string>
+
+    <string name="card_customization_title">Card customization</string>
+    <string name="card_corner_custom">Custom corners</string>
+    <string name="card_corner_radius">Corner radius</string>
+
+    <string name="liquid_touch_strength">Ripple strength</string>
+    <string name="liquid_touch_range">Ripple range</string>
+    <string name="liquid_base_color">Base color</string>
+    <string name="palette_off">Off</string>
+    <string name="palette_on">On</string>
+    <string name="palette_scope_summary">Replaces the regular text color setting in this app. Unset roles retain their original colors. Restart the scope after changes.</string>
+    <string name="liquid_edge_concentration">Edge refraction concentration</string>
+    <string name="unified_background_hint">Turn off to use per-app backgrounds</string>
+    <string name="random_page_interval">Minimum interval</string>
+    <string name="random_interval_minutes">%1$d min</string>
+    <string name="random_interval_hours">%1$d hr</string>
 </resources>

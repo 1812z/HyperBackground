@@ -28,6 +28,8 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import com.ciallo.hyperbackground.R
+import com.ciallo.hyperbackground.background.config.BackgroundContract
+import com.ciallo.hyperbackground.background.config.BackgroundSourceMode
 import com.ciallo.hyperbackground.ui.MainActivity
 import com.ciallo.hyperbackground.ui.components.*
 import com.ciallo.hyperbackground.ui.components.BarBackdropContent
@@ -49,7 +51,11 @@ internal fun AppShell(activity: MainActivity) {
     val open: (Long?, String) -> Unit = { owner, route -> stack = stack.push(owner, route) }
     val back: (Long) -> Unit = { owner -> stack = stack.pop(owner) }
     val pager = rememberPagerState(pageCount = { 4 })
-    val hasWallpaper = remember(activity.revision) { activity.config.currentUiBackgroundFile().isFile }
+    val wallpaperFileExists = remember(activity.revision) { activity.config.currentUiBackgroundFile().isFile }
+    val uiUsesRandom = remember(activity.revision) {
+        activity.config.backgroundSource(BackgroundContract.RANDOM_SLOT_UI) == BackgroundSourceMode.RANDOM
+    }
+    val hasWallpaper = wallpaperFileExists && !(activity.waitingForInitialWallpaper && uiUsesRandom)
     activity.HyperBackgroundTheme { theme ->
         val wallpaper = rememberGraphicsLayer()
         val canvasColor = MiuixTheme.colorScheme.surface
@@ -61,7 +67,9 @@ internal fun AppShell(activity: MainActivity) {
                     Box(Modifier.fillMaxSize().drawWithContent {
                         wallpaper.record { this@drawWithContent.drawContent() }
                         drawLayer(wallpaper)
-                    }) { activity.ModuleBackground(activity.revision) }
+                    }) {
+                        if (hasWallpaper) activity.ModuleBackground(activity.revision)
+                    }
                 },
             ) {
                 // One wallpaper renderer and one decoded image, even when two page layers coexist.

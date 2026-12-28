@@ -1,19 +1,23 @@
 package com.ciallo.hyperbackground.ui
 
+import android.content.SharedPreferences
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.core.view.WindowCompat
+import com.ciallo.hyperbackground.ui.theme.applyHostEdgeToEdge
 import com.ciallo.hyperbackground.background.config.BackgroundContract
 import com.ciallo.hyperbackground.background.rotation.RandomBackgroundFetcher
+import com.ciallo.hyperbackground.background.rotation.RandomPageInterval
 import com.ciallo.hyperbackground.background.config.ConfigManager
 import com.ciallo.hyperbackground.R
 import com.ciallo.hyperbackground.appearance.AppearanceUiController
@@ -49,6 +53,14 @@ abstract class BackgroundActivityServices : ComponentActivity() {
         private set
     private var pendingMediaResult: ((Uri, String) -> Unit)? = null
     private var pageRandomUiRefreshing = false
+    internal var waitingForInitialWallpaper by mutableStateOf(false)
+        private set
+
+    private val backgroundGenerationListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == BackgroundContract.GENERATION) {
+            runOnUiThread { if (!isDestroyed) refreshUi() }
+        }
+    }
 
     private val picker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri ?: return@registerForActivityResult
@@ -61,6 +73,11 @@ abstract class BackgroundActivityServices : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         config = ConfigManager.get(this)
+        // Set before MainActivity creates its Compose content, never draw the previous image
+        // for a cold start that is actually waiting for a new shared generation.
+        waitingForInitialWallpaper = pageWallpaperEnabled() &&
+            (RandomPageInterval.due(config) || RandomBackgroundFetcher.isRotating())
+        config.registerOnSharedPreferenceChangeListener(backgroundGenerationListener)
         appearanceController = AppearanceUiController(this)
         appearance = appearanceController.appearance
         deviceProfile = appearanceController.deviceProfile
@@ -68,28 +85,54 @@ abstract class BackgroundActivityServices : ComponentActivity() {
         bottomBarBlurEnabled = config.getBoolean(BackgroundContract.UI_BOTTOM_BAR_BLUR_ENABLED, false)
         navigationStyle = config.getInt("navigation_style",
             if (config.getBoolean(BackgroundContract.UI_FLOATING_BOTTOM_BAR, false)) 1 else 0).coerceIn(0, 3)
-        WindowCompat.setDecorFitsSystemWindows(window, false)
+        // Match HyperIsland's host window before Compose creates any Miuix WindowDialog.
+        window.clearFlags(
+            WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS or
+                WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION,
+        )
+        window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+        val systemDark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+            Configuration.UI_MODE_NIGHT_YES
+        val dark = when (config.getInt(BackgroundContract.UI_THEME_MODE, 0)) {
+            1 -> false
+            2 -> true
+            else -> systemDark
+        }
+        applyHostEdgeToEdge(dark)
 
     }
+
+    private fun pageWallpaperEnabled(): Boolean =
+        config.getInt(BackgroundContract.UI_RANDOM_BG_MODE, BackgroundContract.RANDOM_BG_MODE_MANUAL) ==
+            BackgroundContract.RANDOM_BG_MODE_PAGE &&
+            BackgroundContract.RANDOM_SLOT_UI in config.refreshableRandomSlots()
 
     override fun onResume() {
         super.onResume()
         if (pageRandomUiRefreshing) return
-        if (!config.getBoolean(BackgroundContract.UI_RANDOM_BG_ENABLED, false)) return
-        if (config.getInt(
-                BackgroundContract.UI_RANDOM_BG_MODE,
-                BackgroundContract.RANDOM_BG_MODE_MANUAL,
-            ) != BackgroundContract.RANDOM_BG_MODE_PAGE
-        ) return
-        if (BackgroundContract.RANDOM_SLOT_UI !in config.refreshableRandomSlots()) return
+        if (!pageWallpaperEnabled() ||
+            !waitingForInitialWallpaper && !RandomPageInterval.due(config) && !RandomBackgroundFetcher.isRotating()
+        ) {
+            waitingForInitialWallpaper = false
+            return
+        }
         pageRandomUiRefreshing = true
-        window.decorView.postDelayed({
-            RandomBackgroundFetcher.fetchForSlot(this, BackgroundContract.RANDOM_SLOT_UI) {
-                runOnUiThread {
+        // The rotation gate owns timing. Start immediately; do not post a delay just before
+        // fetching an image that is needed for the first visible wallpaper frame.
+        RandomBackgroundFetcher.fetchForSlot(this, BackgroundContract.RANDOM_SLOT_UI) {
+            runOnUiThread {
+                if (!isDestroyed) {
                     pageRandomUiRefreshing = false
+                    refreshUi()
+                    waitingForInitialWallpaper = false
                 }
             }
-        }, PAGE_RANDOM_DELAY_MS)
+        }
+    }
+
+    override fun onDestroy() {
+        config.unregisterOnSharedPreferenceChangeListener(backgroundGenerationListener)
+        super.onDestroy()
     }
 
     fun chooseBackground(slot: String, onSelected: (Uri, String) -> Unit) {
@@ -161,7 +204,7 @@ abstract class BackgroundActivityServices : ComponentActivity() {
             toast(R.string.settings_card_import_empty)
             return
         }
-        runCatching { CardConfigCodec.decode(raw) }
+        runCatching { CardConfigCodec.decode(raw, appearance.componentBottomSheet, appearance.componentFloatingBar, appearance.componentFloatingNavBar, appearance.componentTopBarButton) }
             .onSuccess { incoming ->
                 updateAppearance { CardConfigCodec.mergeCard(it, incoming) }
                 toast(R.string.settings_card_import_done)
@@ -233,5 +276,4 @@ abstract class BackgroundActivityServices : ComponentActivity() {
     private fun toast(resId: Int) = toast(getString(resId))
     private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
 
-    private companion object { const val PAGE_RANDOM_DELAY_MS = 350L }
 }

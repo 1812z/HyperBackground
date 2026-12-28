@@ -32,6 +32,7 @@ internal fun FeatureOverview(activity: MainActivity, modifier: Modifier, padding
                 FeatureLink(R.string.top_gradient, FeatureRoutes.TOP, open)
                 FeatureLink(R.string.bottom_gradient, FeatureRoutes.BOTTOM, open)
                 FeatureLink(R.string.settings_card_background, FeatureRoutes.CARD_MATERIAL, open)
+                FeatureLink(R.string.card_customization_title, FeatureRoutes.CARD_CUSTOMIZATION, open)
                 FeatureLink(R.string.feature_color_adjustment, FeatureRoutes.COLOR_ADJUSTMENT, open)
             }
         }

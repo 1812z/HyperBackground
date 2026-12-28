@@ -37,7 +37,7 @@ internal object DialpadBackgroundController {
         if (id == 0) return
         var view = activity.findViewById<View>(id)?.parent as? View
         while (view != null) {
-            if (view.javaClass.name == "com.android.contacts.dialer.view.DialpadLayout") {
+            if (isDialpad(view)) {
                 apply(view)
                 return
             }
@@ -45,8 +45,25 @@ internal object DialpadBackgroundController {
         }
     }
 
+    /** Verified native hierarchy: panel and keypad are distinct direct siblings. */
+    fun isDialpad(view: View): Boolean {
+        val root = view as? ViewGroup ?: return false
+        if (root.context.packageName != BackgroundContract.PACKAGE_CONTACTS) return false
+        fun child(name: String): View? {
+            val id = root.resources.getIdentifier(name, "id", root.context.packageName)
+            return if (id == 0) null else root.findViewById(id)
+        }
+        val panel = child("dialer_background_view") ?: return false
+        val keys = child("dialpad_container") ?: return false
+        val input = child("dialer_input_container") ?: return false
+        val keyGrid = child("dialpad_keys_container") ?: return false
+        return panel !== keys && panel.parent === root && keys.parent === root &&
+            input !== keyGrid && input !== panel && keyGrid !== panel
+    }
+
     fun apply(dialpadView: View?) {
         val dialpad = dialpadView as? ViewGroup ?: return
+        if (!isDialpad(dialpad)) return
         try {
             val ctx = dialpad.context
             val enabled = HookRuntime.preferences().getBoolean(BackgroundContract.CONTACTS_SURFACE_ADAPT, true)
@@ -87,6 +104,10 @@ internal object DialpadBackgroundController {
                     bgView?.background ?: container?.background,
                     padAlpha,
                     if (source.blurEnabled) source.blurRadius else 0,
+                    // Both full and compact OEM layouts put the panel and keys side by side
+                    // in the view tree. Never turn an unknown host or keypad button into a lens.
+                    bgView != null && container != null && bgView !== container &&
+                        bgView.parent === dialpad && container.parent === dialpad,
                 )
             }
             val session = DialpadLayerSession(dialpad, panel, bgView, layer)

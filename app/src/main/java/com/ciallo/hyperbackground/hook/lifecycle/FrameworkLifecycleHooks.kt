@@ -40,6 +40,11 @@ internal object FrameworkLifecycleHooks {
         hookGlobalActivities()
         hookInstrumentationLifecycle()
         hookKnownPackageLifecycle(packageName, classLoader)
+        if (packageName == com.ciallo.hyperbackground.hook.targets.remote.RemotePanelMaterials.PACKAGE)
+            com.ciallo.hyperbackground.hook.targets.remote.RemotePanelMaterials.discoverPanelOwner(classLoader)
+        if (packageName == BackgroundContract.PACKAGE_SECURITY_CENTER) {
+            com.ciallo.hyperbackground.hook.targets.security.search.SecuritySearchBackdrop.install(classLoader)
+        }
     }
 
     private fun hookInstrumentationLifecycle() {
@@ -130,6 +135,13 @@ internal object FrameworkLifecycleHooks {
     // 避免先绘制原生底色、再于下一帧 post 补背景造成的黑/白闪。挂载失败时退回异步兜底。
     private fun applyGlobalNow(activity: Activity) {
         if (activity.isFinishing) return
+        // BaseIRRCActivity.setContentView(U()) is immediately followed by N(): native N
+        // selects content.getChildAt(0) to apply the status/action-bar insets. Do not insert
+        // wallpaper until the native onCreate stack has returned, or it pads our media instead.
+        if (activity.packageName == com.ciallo.hyperbackground.hook.targets.remote.RemotePanelMaterials.PACKAGE) {
+            scheduleGlobal(activity)
+            return
+        }
         try {
             applyGlobal(activity)
         } catch (_: Throwable) {
@@ -140,7 +152,10 @@ internal object FrameworkLifecycleHooks {
     private fun scheduleGlobal(activity: Activity) {
         if (activity.isFinishing) return
         try {
-            val decor = activity.window?.decorView ?: return
+            // Do not force PhoneWindow.installDecor while the Activity's base onCreate
+            // is still returning. The real content callback applies synchronously;
+            // instrumentation/post-create/resume cover builds without that callback.
+            val decor = activity.window?.peekDecorView() ?: return
             synchronized(PENDING_GLOBAL) {
                 if (PENDING_GLOBAL.containsKey(activity)) return
                 val task = Runnable {

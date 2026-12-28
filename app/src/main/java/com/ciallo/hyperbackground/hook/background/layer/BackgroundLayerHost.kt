@@ -47,6 +47,10 @@ internal fun applyLayer(activity: Activity, slot: String, fieldKey: String, home
         }
         if (old != null) removeLayer(activity, fieldKey, old)
         val originalRoot = if (content.childCount > 0) content.getChildAt(0) else null
+        if(com.ciallo.hyperbackground.hook.targets.remote.RemotePanelMaterials.isPanelActivity(activity) && originalRoot!=null) {
+            // N() must already have padded this native root, not our media. Log only geometry.
+            com.ciallo.hyperbackground.hook.runtime.HookRuntime.log("[HyperBackground] Remote native root before wallpaper: class=${originalRoot.javaClass.simpleName} topPadding=${originalRoot.paddingTop} actionBarHeight=${activity.actionBar?.height ?: 0}")
+        }
         val media = BackgroundMediaView(activity, source)
         val mediaParams: ViewGroup.LayoutParams = if (host is FrameLayout)
             FrameLayout.LayoutParams(
@@ -58,11 +62,29 @@ internal fun applyLayer(activity: Activity, slot: String, fieldKey: String, home
         val session = LayerSession(media)
         host.addView(media, 0, mediaParams)
         activity.setAdditionalInstanceField(fieldKey, session)
-        media.onReady = {
+        media.onReady = onReady@{
             if (!activity.isDestroyed && media.parent === host) {
+                val applyStarted = com.ciallo.hyperbackground.hook.runtime.StartupTiming.start()
+                com.ciallo.hyperbackground.hook.runtime.StartupTiming.backgroundReady()
                 if (host !== content) session.clear(host)
                 session.clear(content)
                 if (originalRoot != null) session.clear(originalRoot)
+                // Calendar owns its month/week/year surfaces. Never strip them with generic names.
+                if (activity.packageName == BackgroundContract.PACKAGE_CALENDAR) {
+                    session.attach(activity, host, home, transparentTopBar)
+                    com.ciallo.hyperbackground.hook.targets.calendar.CalendarHooks.onBackgroundReady(activity)
+                    com.ciallo.hyperbackground.hook.runtime.StartupTiming.backgroundApplied(applyStarted)
+                    return@onReady
+                }
+                if (fieldKey == GLOBAL_SESSION && activity.packageName == BackgroundContract.PACKAGE_SECURITY_CENTER) {
+                    com.ciallo.hyperbackground.hook.targets.security.search.SecuritySearchBackdrop.onReady(activity, session)
+                }
+                if (com.ciallo.hyperbackground.hook.targets.remote.RemotePanelMaterials.isPanelActivity(activity)) {
+                    session.attach(activity,host,home,false)
+                    com.ciallo.hyperbackground.hook.targets.remote.RemotePanelMaterials.refresh()
+                    com.ciallo.hyperbackground.hook.runtime.StartupTiming.backgroundApplied(applyStarted)
+                    return@onReady
+                }
                 clearNamed(activity, session, "nestedheaderlayout")
                 clearNamed(activity, session, "nested_header_layout")
                 clearNamed(activity, session, "scroll_headers")
@@ -84,6 +106,7 @@ internal fun applyLayer(activity: Activity, slot: String, fieldKey: String, home
                     clearNamed(activity, session, "content_container")
                 }
                 session.attach(activity, host, home, transparentTopBar)
+                com.ciallo.hyperbackground.hook.runtime.StartupTiming.backgroundApplied(applyStarted)
             }
         }
         if (BackgroundContract.GLOBAL == slot) {
@@ -123,7 +146,7 @@ private fun selectLayerHost(activity: Activity?, content: ViewGroup, home: Boole
         }
     }
 
-    if (home || activity == null) return content
+    if (home || activity == null || com.ciallo.hyperbackground.hook.targets.remote.RemotePanelMaterials.isPanelActivity(activity)) return content
     try {
         val parent = content.parent
         if (parent is ViewGroup && isMiuixActionBarHost(activity, parent)) {
@@ -195,6 +218,9 @@ internal fun stopLayer(activity: Activity?, fieldKey: String) {
 }
 
 internal fun removeLayer(activity: Activity, fieldKey: String, session: LayerSession) {
+    if (fieldKey == GLOBAL_SESSION && activity.packageName == BackgroundContract.PACKAGE_SECURITY_CENTER) {
+        com.ciallo.hyperbackground.hook.targets.security.search.SecuritySearchBackdrop.onRemoved(activity, session)
+    }
     activity.removeAdditionalInstanceField(fieldKey)
     val parent = session.media.parent as? ViewGroup
     if (parent != null) parent.removeView(session.media)

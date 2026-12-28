@@ -33,14 +33,16 @@ object BackgroundModes {
     fun readFontOverride(prefs: SharedPreferences, packageName: String): Int? =
         explicit(prefs, fontKey(packageName))
 
+    // Background source selection and color preference inheritance are independent.
+    @Suppress("UNUSED_PARAMETER")
     fun readTheme(prefs: SharedPreferences, packageName: String, unified: Boolean = false): Int =
-        if (unified) readGlobalTheme(prefs)
-        else readThemeOverride(prefs, packageName) ?: readGlobalTheme(prefs)
+        readThemeOverride(prefs, packageName) ?: readGlobalTheme(prefs)
 
+    @Suppress("UNUSED_PARAMETER")
     fun readFont(prefs: SharedPreferences, packageName: String, unified: Boolean = false): Int =
-        if (unified) readGlobalFont(prefs)
-        else readFontOverride(prefs, packageName) ?: readGlobalFont(prefs)
+        readFontOverride(prefs, packageName) ?: readGlobalFont(prefs)
 
     private fun explicit(prefs: SharedPreferences, key: String): Int? =
         runCatching { prefs.getInt(key, INHERIT) }.getOrNull()?.takeIf { it in 0..2 }
 }
+

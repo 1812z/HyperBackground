@@ -10,11 +10,14 @@ import android.view.ViewGroup
 import com.ciallo.hyperbackground.background.config.BackgroundContract
 import com.ciallo.hyperbackground.hook.materials.lifecycle.MaterialHookDomains
 import com.ciallo.hyperbackground.hook.runtime.HookRuntime
+import com.ciallo.hyperbackground.hook.targets.calendar.CalendarBottomBar
 import com.ciallo.hyperbackground.hook.lifecycle.FrameworkLifecycleHooks
 import io.github.libxposed.api.XposedInterface.ExceptionMode
 import io.github.libxposed.api.XposedModule
+import com.ciallo.hyperbackground.hook.runtime.discovery.VerifiedMethodCache
+import com.ciallo.hyperbackground.hook.runtime.discovery.VerifiedMethodShape
+import com.ciallo.hyperbackground.hook.runtime.discovery.VerifiedMembers
 import org.luckypray.dexkit.DexKitBridge
-import java.lang.reflect.Field
 import java.lang.reflect.Method
 import java.util.WeakHashMap
 
@@ -33,6 +36,10 @@ internal object DynamicBottomGradientHook {
 
     fun install(module: XposedModule, loader: ClassLoader) {
         if (!domain.isActive) return
+        if (HookRuntime.targetPackage == BackgroundContract.PACKAGE_CALENDAR) {
+            CalendarBottomBar.install(module, loader)
+            return
+        }
         val epoch = domain.generation
         val prefs = HookRuntime.preferences()
         val api = BottomBlurApi.resolve()
@@ -71,24 +78,42 @@ internal object DynamicBottomGradientHook {
                     val layer = bars.getOrPut(host) { BottomGradientLayer(true) }
                     BottomGradientLayer.mask(host, suppress(layer))
                 }
+                if (HookRuntime.targetPackage == com.ciallo.hyperbackground.hook.targets.clock.ClockAlarmPanel.PACKAGE) {
+                    com.ciallo.hyperbackground.hook.targets.clock.ClockBottomGradient.install(nav, loader, ::onBackgroundChanged) { host ->
+                        clear() || (gradient() && bars[host]?.showing() == true)
+                    }
+                }
                 observe(runCatching { nav.getMethod("setGradientBackground", Boolean::class.javaPrimitiveType) }.getOrNull(),
                     "dynamic-bottom-gradient:navigator-background", ::onBackgroundChanged)
-                observe(runCatching { nav.getDeclaredMethod("m25227T") }.getOrNull(),
-                    "dynamic-bottom-gradient:navigator-refresh", ::onBackgroundChanged)
+                VerifiedMethodCache.resolve("bottom-nav-gradient-writer-v1", nav, loader,
+                    VerifiedMethodShape(nav, Void.TYPE, emptyArray()), { domain.isCurrent(epoch) },
+                    { discoverNavigatorGradientWriter(nav, loader) }) { members ->
+                        observe(members.method, "dynamic-bottom-gradient:navigator-refresh", ::onBackgroundChanged)
+                    }
                 observe(layout, "dynamic-bottom-gradient:navigator-layout") { refresh(it, true) }
             }
         }
 
         val type = runCatching { loader.loadClass(BAR) }.getOrNull()
         if (type != null) {
-            val splitPainter = runCatching {
-                type.getDeclaredField("mIsSplit").apply { isAccessible = true } to
-                    type.getDeclaredMethod("drawSplitScrim", Canvas::class.java)
-            }.getOrNull() ?: runCatching { discoverSplit(type, loader) }.getOrNull()
+            val shape = VerifiedMethodShape(type, Void.TYPE, arrayOf(Canvas::class.java), Boolean::class.javaPrimitiveType)
             val layout = runCatching { type.getDeclaredMethod("onLayout", *layoutParameters) }.getOrNull()
-            if (splitPainter != null && layout != null) {
-                val (split, scrim) = splitPainter
-                fun isSplit(host: ViewGroup) = runCatching { split.getBoolean(host) }.getOrDefault(false)
+            fun bind(splitPainter: VerifiedMembers) {
+                if (layout == null) return
+                val scrim = splitPainter.method
+                val gate = splitPainter.field ?: return
+                val inline = scrim.name == "onDraw"
+                val splitIds = WeakHashMap<ViewGroup, Pair<Int, Boolean>>()
+                fun isSplit(host: ViewGroup): Boolean {
+                    if (!inline) return runCatching { gate.getBoolean(host) }.getOrDefault(false)
+                    val id = host.id
+                    splitIds[host]?.takeIf { it.first == id }?.let { return it.second }
+                    // Verified newer MIUIX initializes its split owner from this resource.
+                    val match = runCatching { host.resources.getResourceEntryName(id) == "split_action_bar" }
+                        .getOrDefault(false)
+                    splitIds[host] = id to match
+                    return match
+                }
                 domain.hook(module, layout).setExceptionMode(ExceptionMode.PROTECTIVE)
                     .setId("dynamic-bottom-gradient:layout").intercept { chain ->
                         val result = chain.proceed()
@@ -98,10 +123,34 @@ internal object DynamicBottomGradientHook {
                 domain.hook(module, scrim).setExceptionMode(ExceptionMode.PROTECTIVE)
                     .setId("dynamic-bottom-gradient:scrim").intercept { chain ->
                         val host = chain.thisObject as? ViewGroup
-                        if (host != null && isSplit(host) &&
-                            BottomGradientPolicy.hideNative(clear(), gradient(), bars[host]?.showing() == true)
-                        ) null else chain.proceed()
+                        if (host == null || !isSplit(host) ||
+                            !BottomGradientPolicy.hideNative(clear(), gradient(), bars[host]?.showing() == true)
+                        ) return@intercept chain.proceed()
+                        if (!inline) return@intercept null
+                        // Newer builds inline both top and bottom drawing into onDraw.
+                        // Mute only the verified native split-mask flag, then restore it.
+                        val original = gate.getBoolean(host)
+                        try {
+                            gate.setBoolean(host, false)
+                            chain.proceed()
+                        } finally {
+                            gate.setBoolean(host, original)
+                        }
                     }
+                // A cache miss resolves on a worker; a live split host may have already
+                // completed its initial layout. Refresh only the confirmed split owners.
+                fun visit(view: View) {
+                    if (view !is ViewGroup) return
+                    if (type.isInstance(view) && isSplit(view)) {
+                        view.requestLayout()
+                        view.invalidate()
+                    } else for (i in 0 until view.childCount) visit(view.getChildAt(i))
+                }
+                FrameworkLifecycleHooks.activeDecorViews().forEach(::visit)
+            }
+            if (layout != null) {
+                VerifiedMethodCache.resolve("bottom-split-v3", type, loader,
+                    shape, { domain.isCurrent(epoch) }, { discoverSplit(type, loader) }, ::bind)
             }
         }
         // Domain reconciliation owns scope and on/off preferences. Only slider changes need an
@@ -138,6 +187,12 @@ internal object DynamicBottomGradientHook {
 
     /** Called on main after invalidating this generation and before activating the next one. */
     internal fun clearForDisable() {
+        if (HookRuntime.targetPackage == BackgroundContract.PACKAGE_CALENDAR) {
+            CalendarBottomBar.clearForDisable()
+            return
+        }
+        if (HookRuntime.targetPackage == com.ciallo.hyperbackground.hook.targets.clock.ClockAlarmPanel.PACKAGE)
+            com.ciallo.hyperbackground.hook.targets.clock.ClockBottomGradient.clear()
         subscription?.let { (prefs, listener) -> runCatching { prefs.unregisterOnSharedPreferenceChangeListener(listener) } }
         subscription = null
         pending?.let { main.removeCallbacks(it) }
@@ -152,22 +207,59 @@ internal object DynamicBottomGradientHook {
         }
     }
 
-    private fun discoverSplit(type: Class<*>, loader: ClassLoader): Pair<Field, Method>? {
+    // Legacy MIUIX paints the gradient directly using a two-stop gradient and
+    // separately clears it. Its actual DEX member differs across package builds.
+    private fun discoverNavigatorGradientWriter(type: Class<*>, loader: ClassLoader): VerifiedMembers? {
+        System.loadLibrary("dexkit")
+        DexKitBridge.create(loader, false).use { bridge ->
+            val owner = bridge.getClassData(type) ?: return null
+            val writer = owner.methods.singleOrNull { method ->
+                method.returnTypeName == "void" && method.paramTypeNames.isEmpty() &&
+                    method.invokes.any { it.className == "android.graphics.drawable.GradientDrawable" && it.name == "<init>" } &&
+                    method.invokes.any { it.name == "setBackground" && it.paramTypeNames == listOf("android.graphics.drawable.Drawable") } &&
+                    method.invokes.any { it.name == "setBackgroundColor" && it.paramTypeNames == listOf("int") }
+            } ?: return null
+            return VerifiedMembers(writer.getMethodInstance(loader))
+        }
+    }
+    private fun discoverSplit(type: Class<*>, loader: ClassLoader): VerifiedMembers? {
         System.loadLibrary("dexkit")
         DexKitBridge.create(loader, false).use { bridge ->
             val data = bridge.getClassData(type) ?: return null
+            val onDraw = data.methods.singleOrNull { it.name == "onDraw" &&
+                it.returnTypeName == "void" && it.paramTypeNames == listOf("android.graphics.Canvas") } ?: return null
+            // New MIUIX inlines the split scrim into onDraw. Its public named mask setter
+            // writes one boolean also read by onDraw; use that field, not the obfuscated split flag.
+            // getTop may be invoked through ResponsiveActionMenuView rather than android.view.View.
+            val setter = data.methods.singleOrNull {
+                it.name == "setSplitActionBarMaskEnabled" && it.returnTypeName == "void" &&
+                    it.paramTypeNames == listOf("boolean") && it.invokes.any { call -> call.name == "invalidate" }
+            }
+            val maskField = setter?.let { verifiedSetter ->
+                verifiedSetter.usingFields.map { it.field }.filter { field ->
+                    field.className == type.name && field.typeName == "boolean" &&
+                        field.writers.any { it.descriptor == verifiedSetter.descriptor } &&
+                        onDraw.usingFields.any { it.field.descriptor == field.descriptor }
+                }.distinctBy { it.descriptor }.singleOrNull()
+            }
+            if (maskField != null && onDraw.invokes.any { it.className == "android.graphics.Canvas" && it.name == "drawRect" } &&
+                onDraw.invokes.any { it.name == "getTop" && it.returnTypeName == "int" && it.paramTypeNames.isEmpty() } &&
+                onDraw.invokes.any { it.className == "android.graphics.Canvas" && it.name == "drawPath" }
+            ) {
+                return VerifiedMembers(onDraw.getMethodInstance(loader), maskField.getFieldInstance(loader))
+            }
+            // Older versions expose a standalone scrim painter. Never skip onDraw itself:
+            // it may also draw the ordinary action bar and unrelated native decoration.
             val painter = data.methods.filter { method ->
-                method.returnTypeName == "void" && method.paramTypeNames == listOf("android.graphics.Canvas") &&
+                method.name != "onDraw" && method.returnTypeName == "void" &&
+                    method.paramTypeNames == listOf("android.graphics.Canvas") &&
                     method.invokes.any { it.className == "android.graphics.Canvas" && it.name == "drawRect" } &&
                     method.invokes.any { it.className == "android.view.View" && it.name == "getTop" }
             }.singleOrNull() ?: return null
-            val onDraw = data.methods.singleOrNull { it.name == "onDraw" &&
-                it.paramTypeNames == listOf("android.graphics.Canvas") } ?: return null
             val splitField = onDraw.usingFields.map { it.field }
-                .filter { it.className == BAR && it.typeName == "boolean" }
+                .filter { it.className == type.name && it.typeName == "boolean" }
                 .distinctBy { it.descriptor }.singleOrNull() ?: return null
-            return splitField.getFieldInstance(loader).apply { isAccessible = true } to
-                painter.getMethodInstance(loader).apply { isAccessible = true }
+            return VerifiedMembers(painter.getMethodInstance(loader), splitField.getFieldInstance(loader))
         }
     }
 }

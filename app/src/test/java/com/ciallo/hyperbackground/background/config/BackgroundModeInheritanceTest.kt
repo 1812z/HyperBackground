@@ -39,7 +39,7 @@ class BackgroundModeInheritanceTest {
         assertEquals(1, BackgroundModes.readTheme(p, contacts))
         assertEquals(0, BackgroundModes.readThemeOverride(p, settings))
         assertEquals(0, BackgroundModes.readTheme(p, settings))
-        assertEquals(2, BackgroundModes.readTheme(p, contacts, unified = true))
+        assertEquals(1, BackgroundModes.readTheme(p, contacts, unified = true))
     }
 
     @Test fun selectingInheritanceSupersedesLegacyValueAndTracksLaterChanges() {
@@ -62,7 +62,7 @@ class BackgroundModeInheritanceTest {
         assertEquals(0, values[BackgroundContract.CONTACTS_THEME_MODE])
     }
 
-    @Test fun explicitFontChoiceSurvivesUnifiedModeAndInvalidValuesInherit() {
+    @Test fun explicitColorsIndependentOfUnifiedBackgroundAndInvalidValuesInherit() {
         val p = prefs(mapOf(
             BackgroundContract.FONT_MODE to 2,
             BackgroundModes.fontKey(settings) to 0,
@@ -71,8 +71,9 @@ class BackgroundModeInheritanceTest {
         ))
         assertEquals(0, BackgroundModes.readFontOverride(p, settings))
         assertEquals(0, BackgroundModes.readFont(p, settings))
-        assertEquals(2, BackgroundModes.readFont(p, settings, unified = true))
+        assertEquals(0, BackgroundModes.readFont(p, settings, unified = true))
         assertNull(BackgroundModes.readThemeOverride(p, settings))
         assertEquals(1, BackgroundModes.readTheme(p, settings))
     }
 }
+

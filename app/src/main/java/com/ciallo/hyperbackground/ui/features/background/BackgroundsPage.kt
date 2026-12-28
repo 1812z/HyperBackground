@@ -9,6 +9,7 @@ import com.ciallo.hyperbackground.R
 import com.ciallo.hyperbackground.ui.MainActivity
 import com.ciallo.hyperbackground.ui.components.*
 import com.ciallo.hyperbackground.ui.features.*
+import com.ciallo.hyperbackground.ui.features.apps.ScopedAppChoices
 
 @Composable
 internal fun BackgroundsPage(activity: MainActivity, padding: PaddingValues, open: (String) -> Unit) {
@@ -18,12 +19,14 @@ internal fun BackgroundsPage(activity: MainActivity, padding: PaddingValues, ope
         item {
             SectionTitle(stringResource(R.string.bg_options))
             AppCard(Modifier.fillMaxWidth()) {
-                PreferenceSwitch(stringResource(R.string.one_background), null, featureIcon(R.string.one_background), unified) {
+                PreferenceSwitch(stringResource(R.string.one_background),
+                    if (unified) stringResource(R.string.unified_background_hint) else null, featureIcon(R.string.one_background), unified) {
                     config.edit().putBoolean(BackgroundContract.UNIFIED, it).apply()
                     unified = it
+                    config.onBackgroundScopeChanged()
                     activity.refreshUi()
                 }
-                BackgroundPickerPreference(activity, BackgroundContract.GLOBAL, title = stringResource(R.string.bg_parameters),
+                BackgroundSourceSettings(activity, BackgroundContract.GLOBAL, title = stringResource(R.string.bg_parameters),
                     summary = stringResource(R.string.background_global_summary))
             }
         }
@@ -31,9 +34,11 @@ internal fun BackgroundsPage(activity: MainActivity, padding: PaddingValues, ope
             PreferenceVisibility(!unified) {
                 SectionTitle(stringResource(R.string.per_app))
                 AppCard(Modifier.fillMaxWidth()) {
-                    FeatureLink(R.string.nav_settings, FeatureRoutes.SETTINGS_HOME, open)
-                    FeatureLink(R.string.background_contacts, FeatureRoutes.CONTACTS_APP, open)
-                    FeatureLink(R.string.background_mms, FeatureRoutes.SMS_APP, open)
+                    ScopedAppChoices(
+                        activity = activity,
+                        include = { BackgroundContract.isAppSlot(BackgroundContract.appSlot(it)) },
+                        summary = { selectedBackgroundSourceLabel(activity, BackgroundContract.settingsSlotForApp(it)) },
+                    ) { pkg -> open(FeatureRoutes.appBackground(pkg)) }
                 }
             }
         }

@@ -11,6 +11,7 @@ import android.widget.FrameLayout
 import com.ciallo.hyperbackground.hook.runtime.bridge.log
 import com.ciallo.hyperbackground.hook.runtime.bridge.setAdditionalInstanceField
 import java.lang.reflect.Method
+import kotlin.math.roundToInt
 
 /** The native backdrop and panel tint are separate layers, both below the dialpad keys. */
 internal class DialpadBackdropView(
@@ -18,8 +19,12 @@ internal class DialpadBackdropView(
     panelBackground: Drawable?,
     panelOpacity: Float,
     private val blurRadius: Int,
+    materialEligible: Boolean,
 ) : DialpadPanelView(context) {
     private val blurView = View(context)
+    private val tintView = View(context)
+    private val glass = if (materialEligible)
+        DialpadGlassSurface(context, panelOpacity.coerceIn(0f, 1f), ::useGlass) else null
     private var blurApplied = false
     private var disposed = false
 
@@ -40,7 +45,7 @@ internal class DialpadBackdropView(
         addView(blurView, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
         ))
-        val tintView = View(context).apply {
+        tintView.apply {
             setAdditionalInstanceField(OWNED_VIEW_FIELD, true)
             background = panelBackground?.constantState?.newDrawable(resources)?.mutate() ?: panelBackground
             alpha = panelOpacity.coerceIn(0f, 1f)
@@ -48,11 +53,38 @@ internal class DialpadBackdropView(
         addView(tintView, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
         ))
+        glass?.let { addView(it, FrameLayout.LayoutParams(0, 0)) }
+    }
+
+    // Apply the optics to the actual opaque body, not the larger nine-patch shadow.
+    override fun followPanelBounds(left: Float, top: Float, right: Float, bottom: Float) {
+        super.followPanelBounds(left, top, right, bottom)
+        val glass = this.glass ?: return
+        val l = left.roundToInt()
+        val t = top.roundToInt()
+        val r = right.roundToInt().coerceAtLeast(l)
+        val b = bottom.roundToInt().coerceAtLeast(t)
+        if (glass.left == l && glass.top == t && glass.right == r && glass.bottom == b &&
+            !glass.isLayoutRequested) return
+        glass.measure(MeasureSpec.makeMeasureSpec(r - l, MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(b - t, MeasureSpec.EXACTLY))
+        glass.layout(l, t, r, b)
+    }
+
+    private fun useGlass(active: Boolean) {
+        tintView.visibility = if (active) INVISIBLE else VISIBLE
+        blurView.visibility = if (!active && blurRadius > 0) VISIBLE else INVISIBLE
+        // Inactive is still attached; it can react to material selection changes.
+        if (active) clearBlur() else applyBlur()
     }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        if (disposed || blurRadius <= 0 || !isHardwareAccelerated) return
+        if (glass == null) applyBlur()
+    }
+
+    private fun applyBlur() {
+        if (disposed || blurApplied || blurRadius <= 0 || !isHardwareAccelerated) return
         val api = blurApi ?: return
         runCatching {
             // Mark first so partial setup is also undone if a vendor call fails.

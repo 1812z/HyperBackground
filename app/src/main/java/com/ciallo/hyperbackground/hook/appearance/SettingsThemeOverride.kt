@@ -24,7 +24,12 @@ internal object SettingsThemeOverride {
             // Application-context users (including MIUIX caches) also need the selected qualifiers.
             hookMethod(Application::class.java, "attach", Context::class.java, before = {
                 val base = args[0] as? Context ?: return@hookMethod
-                args[0] = wrap(base, packageName)
+                val configured = wrap(base, packageName)
+                args[0] = configured
+                // Existing attach hook: no new framework hook or UI-thread media decoding.
+                runCatching {
+                    com.ciallo.hyperbackground.hook.background.config.StartupBackgroundPrefetch.request(configured, packageName)
+                }
             })
         } catch (error: Throwable) {
             log("[HyperBackground] Application theme context hook failed: $error")
@@ -47,7 +52,8 @@ internal object SettingsThemeOverride {
             val mode = BackgroundModes.readTheme(
                 prefs, packageName, prefs.getBoolean(BackgroundContract.UNIFIED, false),
             )
-            val uiModeOverride = localUiMode(base.resources.configuration.uiMode, mode)
+            val uiModeOverride = if (mode == BackgroundContract.SETTINGS_THEME_DARK ||
+                mode == BackgroundContract.SETTINGS_THEME_LIGHT) localUiMode(base.resources.configuration.uiMode, mode) else null
             if (uiModeOverride == null) base else {
                 // Keep the current UI type but do not pin locale, screen size, density or font scale.
                 val override = Configuration().apply {

@@ -7,10 +7,14 @@ import android.os.Bundle
 import android.view.View
 import com.ciallo.hyperbackground.hook.runtime.HookRuntime
 import com.ciallo.hyperbackground.hook.background.rotation.PageRandomRefreshHook
-import com.ciallo.hyperbackground.appearance.APPEARANCE_SLOT_DEVICE
+import com.ciallo.hyperbackground.background.config.BackgroundContract
+import com.ciallo.hyperbackground.background.media.BackgroundImageLoader
+import com.ciallo.hyperbackground.hook.background.config.HookBackgroundSource
+import com.ciallo.hyperbackground.hook.background.config.openFile
+import android.content.res.AssetFileDescriptor
+import android.graphics.ImageDecoder
+import java.util.concurrent.Callable
 import com.ciallo.hyperbackground.appearance.SETTINGS_APPEARANCE_PREFERENCES
-import com.ciallo.hyperbackground.hook.targets.settings.appearance.SettingsAppearanceSources
-import com.ciallo.hyperbackground.hook.targets.settings.appearance.SettingsBackgroundView
 import com.ciallo.hyperbackground.hook.common.logHookError
 import com.ciallo.hyperbackground.hook.runtime.bridge.callMethod
 import com.ciallo.hyperbackground.hook.runtime.bridge.hookMethod
@@ -23,8 +27,11 @@ internal object SettingsHooks {
         // 输入文字时会被反复显示，必须单独保持透明以免盖住主页背景。
         SettingsSearchMaskOverride.install(classLoader)
         hookHomeActivity(classLoader)
-        hookHomeFragment(classLoader)
-        hookDeviceFragment(classLoader)
+        SettingsSurfaceResolver.home(classLoader, ::hookHomeFragment)
+        SettingsSurfaceResolver.device(classLoader) { owner ->
+            SettingsSurfaceResolver.resolveController(owner, classLoader)
+            hookDeviceFragment(owner, classLoader)
+        }
         hookApplicationPreload()
     }
 
@@ -53,11 +60,10 @@ internal object SettingsHooks {
         }
     }
 
-    private fun hookHomeFragment(classLoader: ClassLoader) {
+    private fun hookHomeFragment(owner: Class<*>) {
         try {
             hookMethod(
-                "com.android.settings.SettingsFragment",
-                classLoader,
+                owner,
                 "onViewCreated",
                 View::class.java,
                 Bundle::class.java,
@@ -72,18 +78,14 @@ internal object SettingsHooks {
         }
     }
 
-    private fun hookDeviceFragment(classLoader: ClassLoader) {
-        val className = "com.android.settings.device.MiuiMyDeviceSettings"
+    private fun hookDeviceFragment(owner: Class<*>, classLoader: ClassLoader) {
         try {
-            hookMethod(
-                className, classLoader, "startRuntimeShader", Boolean::class.javaPrimitiveType!!,
-                before = {
-                    if (shouldSuppressDeviceShader(thisObject)) setResult(null)
-                })
+            SettingsSurfaceResolver.shaders(owner, classLoader, { method ->
+                hookMethod(method, before = { if (shouldSuppressDeviceShader(thisObject)) setResult(null) })
+            }, { method -> hookMethod(method) { applyDevice(thisObject) } })
 
             hookMethod(
-                className,
-                classLoader,
+                owner,
                 "onViewCreated",
                 View::class.java,
                 Bundle::class.java
@@ -93,11 +95,8 @@ internal object SettingsHooks {
                 applyDevice(thisObject)
             }
 
-            hookMethod(className, classLoader, "setDeviceShaderBackground") {
-                applyDevice(thisObject)
-            }
 
-            hookMethod(className, classLoader, "onResume") {
+            hookMethod(owner, "onResume") {
                 val fragment = thisObject ?: return@hookMethod
                 val a = fragment.callMethod("getActivity")
                 if (a is Activity) enterDevice(a)
@@ -105,11 +104,11 @@ internal object SettingsHooks {
                 if (a is Activity) PageRandomRefreshHook.requestDevice(a, fragment)
             }
 
-            hookMethod(className, classLoader, "onStop") {
+            hookMethod(owner, "onStop") {
                 stopDevice(thisObject)
             }
 
-            hookMethod(className, classLoader, "onDestroy") {
+            hookMethod(owner, "onDestroy") {
                 val a = thisObject!!.callMethod("getActivity")
                 destroyDevice(thisObject)
                 if (a is Activity) leaveDevice(a)
@@ -126,16 +125,20 @@ internal object SettingsHooks {
         try {
             hookMethod(Application::class.java, "onCreate") {
                 val app = thisObject as? Application ?: return@hookMethod
+                com.ciallo.hyperbackground.hook.targets.settings.appearance.SettingsAppearanceApplier.rememberContext(app)
                 val context = app as Context
                 val prefs = HookRuntime.remotePreferences(SETTINGS_APPEARANCE_PREFERENCES)
                     ?: return@hookMethod
                 if (!prefs.getBoolean("device_background_preload", false)) return@hookMethod
                 Thread {
                     runCatching {
-                        val source =
-                            SettingsAppearanceSources.query(context, APPEARANCE_SLOT_DEVICE)
-                        if (source.exists && !source.isVideo) {
-                            SettingsBackgroundView.preload(context, source)
+                        val source = HookBackgroundSource.query(context, BackgroundContract.DEVICE)
+                        if (source.exists && !source.isVideo() && !source.mime.equals("image/gif", true)) {
+                            BackgroundImageLoader.load(context.resources, source.imageCacheKey(), source.zoom, {
+                                ImageDecoder.createSource(Callable {
+                                    AssetFileDescriptor(source.openFile(), 0, AssetFileDescriptor.UNKNOWN_LENGTH)
+                                })
+                            }) { result -> result.exceptionOrNull()?.let { logHookError("preload device background", it) } }
                         }
                     }.onFailure { error -> logHookError("preload device background", error) }
                 }.start()

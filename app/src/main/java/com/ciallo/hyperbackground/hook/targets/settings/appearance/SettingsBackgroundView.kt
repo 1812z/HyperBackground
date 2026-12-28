@@ -83,6 +83,7 @@ class SettingsBackgroundView(
     }
 
     fun dispose() {
+        com.ciallo.hyperbackground.hook.materials.liquid.LiquidBackdrops.remove(this)
         disposed = true
         onReady = null
         firstFrame.dispose()
@@ -126,6 +127,11 @@ class SettingsBackgroundView(
     private fun bindImage(drawable: Drawable) {
         imageDrawable = drawable
         imageView?.setImageDrawable(drawable)
+        // Sampling is opt-in for an unfiltered static image. Do not replace native blur,
+        // opacity, video or animated content with a stale/raw wallpaper frame.
+        if (drawable is android.graphics.drawable.BitmapDrawable && source.opacity == 100 && source.blur == 0f) {
+            imageView?.let { com.ciallo.hyperbackground.hook.materials.liquid.LiquidBackdrops.publish(this, it) }
+        }
         (drawable as? AnimatedImageDrawable)?.apply {
             repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
             if (hostResumed) start()

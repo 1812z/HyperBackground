@@ -1,6 +1,7 @@
 package com.ciallo.hyperbackground.ui.components
 
 import com.ciallo.hyperbackground.appearance.CARD_BACKGROUND_SYSTEM
+import com.ciallo.hyperbackground.appearance.CARD_BACKGROUND_LIQUID
 import com.ciallo.hyperbackground.ui.features.featureIcon
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
@@ -40,13 +41,14 @@ internal fun materialTypeLabel(type: Int): Int = when (type) {
     CARD_BACKGROUND_COLOR -> R.string.settings_card_custom
     CARD_BACKGROUND_FROST -> R.string.settings_card_frost
     CARD_BACKGROUND_SOFT_GLASS -> R.string.settings_card_soft_glass
+    CARD_BACKGROUND_LIQUID -> R.string.liquid_glass
     else -> R.string.settings_card_system
 }
 
 @Composable
 internal fun MaterialTypePreference(activity: MainActivity, dark: Boolean) {
     val settings = activity.appearance
-    val types = listOf(CARD_BACKGROUND_SYSTEM, CARD_BACKGROUND_COLOR, CARD_BACKGROUND_FROST, CARD_BACKGROUND_SOFT_GLASS)
+    val types = listOf(CARD_BACKGROUND_SYSTEM, CARD_BACKGROUND_COLOR, CARD_BACKGROUND_FROST, CARD_BACKGROUND_SOFT_GLASS, CARD_BACKGROUND_LIQUID)
     PreferenceDropdown(
         title = stringResource(R.string.material_type),
         icon = null,

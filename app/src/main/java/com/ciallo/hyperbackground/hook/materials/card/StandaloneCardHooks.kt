@@ -4,6 +4,8 @@ import com.ciallo.hyperbackground.hook.materials.glow.CardTouchGlow
 
 import com.ciallo.hyperbackground.hook.materials.lifecycle.MaterialHookDomains
 
+import com.ciallo.hyperbackground.hook.materials.liquid.LiquidCardDrawable
+import com.ciallo.hyperbackground.appearance.CARD_BACKGROUND_LIQUID
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
@@ -22,6 +24,7 @@ import com.ciallo.hyperbackground.appearance.CARD_BACKGROUND_SOFT_GLASS
 import com.ciallo.hyperbackground.appearance.ComponentKeys
 import com.ciallo.hyperbackground.hook.materials.card.CardOutlines.cloneAndTint
 import com.ciallo.hyperbackground.hook.materials.card.CardOutlines.installCardOutline
+import com.ciallo.hyperbackground.hook.materials.card.CardOutlines.materialCardRadius
 import com.ciallo.hyperbackground.hook.materials.card.CardOutlines.originalCardRadius
 import com.ciallo.hyperbackground.hook.materials.card.CardOutlines.restoreCardOutline
 import com.ciallo.hyperbackground.hook.materials.card.DynamicCardBackgroundHook.TAG
@@ -30,6 +33,7 @@ import com.ciallo.hyperbackground.hook.materials.card.DynamicCardBackgroundHook.
 import com.ciallo.hyperbackground.hook.materials.render.DynamicFrostDrawable
 import com.ciallo.hyperbackground.hook.materials.render.DynamicSoftGlassDrawable
 import com.ciallo.hyperbackground.hook.materials.popup.DynamicPopupMaterialHook
+import com.ciallo.hyperbackground.hook.materials.render.HyperLightSource
 import io.github.libxposed.api.XposedInterface.ExceptionMode
 import java.util.Collections
 import java.util.WeakHashMap
@@ -39,6 +43,9 @@ internal object StandaloneCardHooks {
     /** Settings recommendation card owns a native rounded fill despite living inside a preference row. */
     private val explicitStandaloneCards = Collections.synchronizedMap(WeakHashMap<View, Unit>())
     private val standaloneWrite = ThreadLocal<Boolean>()
+    // Only positively identified OEM rows are retained for a future hot enable.
+    private val accentRows = Collections.synchronizedMap(WeakHashMap<View, Unit>())
+    private const val ACCENT_ROW = "group:accent-row"
 
     internal class StandaloneState(
         var original: Drawable?,
@@ -57,6 +64,8 @@ internal object StandaloneCardHooks {
         var outlineListener: View.OnLayoutChangeListener? = null
         var applied: Drawable? = null
         var signature: StandaloneSignature? = null
+        var liquid: LiquidCardDrawable? = null
+        var nativeAccent: NativeCardAccents.Overlay? = null
         var material = STANDALONE_MATERIAL_NONE
         var failureLogged = false
     }
@@ -65,6 +74,7 @@ internal object StandaloneCardHooks {
         val paletteHash: Int,
         val night: Boolean,
         val originalIdentity: Int,
+        val rowOnly: Boolean,
     )
 
     fun clearForDisable() {
@@ -73,12 +83,13 @@ internal object StandaloneCardHooks {
         }
         tracked.forEach { (view, state) -> runCatching { restoreStandalone(view, state) } }
         explicitStandaloneCards.clear()
+        accentRows.clear()
         standaloneWrite.remove()
     }
 
     fun refresh() {
         val standalone = synchronized(standaloneStates) { standaloneStates.keys.toList() }
-        standalone.forEach(::applyStandalone)
+        (standalone + synchronized(accentRows) { accentRows.keys.toList() }).distinct().forEach(::applyStandalone)
     }
 
     /** Bind the actual rounded `line_layout`, not the transparent preference row or its items. */
@@ -127,8 +138,10 @@ internal object StandaloneCardHooks {
                     val view = chain.thisObject as? View
                     val state = view?.let { synchronized(standaloneStates) { standaloneStates[it] } }
                     if (view != null && state != null) {
-                        clearStandaloneMaterial(view, state)
-                        state.signature = null
+                        if (view.background === state.applied) restoreStandalone(view, state)
+                        else clearStandaloneMaterial(view, state)
+                        synchronized(standaloneStates) { standaloneStates.remove(view) }
+                        accentRows.remove(view)
                     }
                     chain.proceed()
                 }
@@ -141,11 +154,20 @@ internal object StandaloneCardHooks {
             .setId("dynamic-cards:standalone-background").intercept { chain ->
                 if (standaloneWrite.get() == true) return@intercept chain.proceed()
                 val view = chain.thisObject as? View
+                val previous = view?.let { synchronized(standaloneStates) { standaloneStates[it] } }
                 val result = chain.proceed()
+                if (view != null && previous != null && view.background !== previous.applied) {
+                    // Recycler rebound the holder, including setBackground(null). Never put
+                    // the previous device's saved blue layer onto the newly bound row.
+                    clearStandaloneMaterial(view, previous)
+                    restoreCardOutline(view, previous)
+                    synchronized(standaloneStates) { standaloneStates.remove(view) }
+                    accentRows.remove(view)
+                }
                 if (view != null && standaloneTarget(view) != null) {
                     val state = standaloneState(view)
                     restoreCardOutline(view, state)
-                    state.original = view.background
+                    if (state.applied !== view.background) state.original = view.background
                     state.originalForeground = view.foreground
                     state.applied = null
                     state.signature = null
@@ -209,6 +231,7 @@ internal object StandaloneCardHooks {
             colors.hashCode(),
             night,
             System.identityHashCode(state.original),
+            target == ACCENT_ROW,
         )
         if (state.signature == signature && state.applied === view.background) return
 
@@ -223,6 +246,15 @@ internal object StandaloneCardHooks {
                 prepareStandaloneBackground(view, state, color, state.originalClipToOutline).also { ready ->
                     if (ready) installCardOutline(view, state)
                 }
+            }
+            CARD_BACKGROUND_LIQUID -> {
+                val config = if (dark) colors.darkLiquidGlass else colors.lightLiquidGlass
+                val radius = materialCardRadius(view, state) ?: 0f
+                val lens = LiquidCardDrawable(view, config, radius)
+                state.liquid = lens
+                setStandaloneBackground(view, lens, true)
+                installCardOutline(view, state)
+                true
             }
             CARD_BACKGROUND_FROST -> {
                 val color = if (dark) colors.darkFrost else colors.lightFrost
@@ -243,7 +275,24 @@ internal object StandaloneCardHooks {
                 val color = if (dark) colors.darkFrost else colors.lightFrost
                 val config = if (dark) colors.darkGlass else colors.lightGlass
                 val tintColor = DynamicSoftGlassDrawable.materialTintColor(color, config)
-                if (!prepareStandaloneBackground(view, state, tintColor, true)) false else {
+                val source = state.original
+                val shapes = if (colors.preserveCardAccent) NativeCardAccents.shapes(view, source) else null
+                val themedAccent = if (colors.preserveCardAccent && shapes == null)
+                    NativeCardAccents.themeFill(view, source, state.originalCardColor, Color.TRANSPARENT) else null
+                val rowOnly = shapes != null && target == ACCENT_ROW
+                val prepared = if (source != null && (shapes != null || themedAccent != null)) {
+                    val radius = if (rowOnly) originalCardRadius(view, source) ?: 0f else materialCardRadius(view, state) ?: 0f
+                    val overlay = NativeCardAccents.Overlay(
+                        source, shapes, themedAccent, tintColor, config, night, rowOnly, radius
+                    )
+                    state.nativeAccent = overlay
+                    setStandaloneBackground(view, overlay, if (rowOnly) state.originalClipToOutline else true)
+                    overlay.bind()
+                    module.log(Log.DEBUG, TAG, "Accent material bound: connectedLayer=${shapes != null} rowOnly=$rowOnly sourceAlpha=${shapes?.on?.alpha ?: -1} follow=${HyperLightSource.current(config) != null}")
+                    true
+                } else prepareStandaloneBackground(view, state, tintColor, true)
+                if (rowOnly) true // The group already supplies glass; never blur the whole group twice.
+                else if (!prepared) false else {
                     val ready = withStandaloneWrite {
                         DynamicSoftGlassDrawable.applyToView(
                             view,
@@ -255,9 +304,15 @@ internal object StandaloneCardHooks {
                         state.material = STANDALONE_MATERIAL_GLASS
                         installCardOutline(view, state)
                         if (config.touchGlow) CardTouchGlow.bind(view, config,
-                            radius = originalCardRadius(view, state.original) ?: 0f)
+                            radius = materialCardRadius(view, state) ?: 0f)
                     }
-                    ready
+                    // If native glass is unavailable, retain the scoped emphasis as a transparent
+                    // overlay instead of silently replacing it with an unrelated blank fill.
+                    if (!ready && state.nativeAccent != null) {
+                        state.nativeAccent?.transparentFallback = true
+                        installCardOutline(view, state)
+                        true
+                    } else ready
                 }
             }
             else -> false
@@ -286,6 +341,7 @@ internal object StandaloneCardHooks {
     }
 
     private fun restoreStandalone(view: View, state: StandaloneState) {
+        com.ciallo.hyperbackground.hook.targets.securitycenter.home.SecurityHome.release(view)
         if (state.applied == null && state.material == STANDALONE_MATERIAL_NONE) return
         clearStandaloneMaterial(view, state)
         restoreCardOutline(view, state)
@@ -308,6 +364,7 @@ internal object StandaloneCardHooks {
      * surrounding group card and the native surface was already re-created by the latest bind.
      */
     private fun releaseStandalone(view: View, state: StandaloneState) {
+        com.ciallo.hyperbackground.hook.targets.securitycenter.home.SecurityHome.release(view)
         if (state.applied == null && state.material == STANDALONE_MATERIAL_NONE) return
         clearStandaloneMaterial(view, state)
         restoreCardOutline(view, state)
@@ -327,7 +384,10 @@ internal object StandaloneCardHooks {
     }
 
     private fun clearStandaloneMaterial(view: View, state: StandaloneState) {
+        state.nativeAccent?.close()
+        state.nativeAccent = null
         CardTouchGlow.unbind(view)
+        state.liquid?.dispose(); state.liquid = null
         when (state.material) {
             STANDALONE_MATERIAL_FROST -> DynamicFrostDrawable.clearFromView(view)
             STANDALONE_MATERIAL_GLASS -> DynamicSoftGlassDrawable.clearFromView(view)
@@ -356,8 +416,66 @@ internal object StandaloneCardHooks {
      * 纯动态：完全不看资源 id / 类名 / 包名，只看这一行**自己画了什么面**
      * （[CardSurfaceDetector]），因此换页面、换 apk、换机型都不需要再适配。
      */
+    /** A verified target adapter can enroll a native rounded surface before its first frame. */
+    internal fun registerBoundCard(view: View) {
+        explicitStandaloneCards[view] = Unit
+        if (view.isAttachedToWindow) applyStandalone(view)
+    }
+
+    /** Transfer only the active material lease; retain the native registration so ordinary
+     * detection still applies if the user later disables BottomSheet scope. */
+    internal fun yieldToSheet(view: View) {
+        synchronized(standaloneStates) { standaloneStates.remove(view) }?.let { restoreStandalone(view,it) }
+        accentRows.remove(view)
+    }
+
+    internal fun releaseBoundCard(view: View) {
+        explicitStandaloneCards.remove(view)
+        synchronized(standaloneStates) { standaloneStates.remove(view) }?.let { restoreStandalone(view,it) }
+        accentRows.remove(view)
+    }
+
     private fun standaloneTarget(view: View): String? {
-        if (!palette.forContext(view.context).enabledFor(HookRuntime.targetPackage, ComponentKeys.STANDALONE_CARD)) return null
+        if (com.ciallo.hyperbackground.hook.targets.securitycenter.home.SecurityHome.ownsDescendant(view)) return null
+        if (HookRuntime.targetPackage == "com.android.mms" && com.ciallo.hyperbackground.hook.targets.messaging.MmsVerificationCards.owns(view)) return null
+        if (com.ciallo.hyperbackground.hook.targets.filemanager.FileBrowseMaterials.owns(view)) return null
+        if (com.ciallo.hyperbackground.hook.targets.notes.NotesMaterials.owns(view)) return null
+        if (com.ciallo.hyperbackground.hook.targets.remote.RemotePanelMaterials.owns(view)) return null
+        if(com.ciallo.hyperbackground.hook.materials.dialog.SheetMaterialOwner.owns(view)) return null
+        if (com.ciallo.hyperbackground.hook.materials.bar.FloatingNavMaterial.owns(view)) return null
+        if (HookRuntime.targetPackage == "com.android.deskclock" &&
+            com.ciallo.hyperbackground.hook.targets.clock.ClockAlarmPanel.owns(view)) return null
+        if (view is com.ciallo.hyperbackground.hook.targets.calculator.CalculatorMaterials.Plate ||
+            (HookRuntime.targetPackage == "com.miui.calculator" &&
+                com.ciallo.hyperbackground.hook.targets.calculator.CalculatorKeyGlass.owns(view))) return null
+        val colors = palette.forContext(view.context)
+        val standalone = colors.enabledFor(HookRuntime.targetPackage, ComponentKeys.STANDALONE_CARD)
+        // A hot switch from the former flat/glass background to accent must inspect the
+        // saved native source, not the module's own current replacement.
+        val tracked = synchronized(standaloneStates) { standaloneStates[view] }
+        val source = if (tracked?.applied != null && tracked.applied === view.background)
+            tracked.original else view.background
+        if (source is android.graphics.drawable.LayerDrawable && NativeCardAccents.shapes(view, source) != null) {
+            accentRows[view] = Unit
+            val reason = CardSurfaceDetector.probe(view)
+            if (reason == CardSurfaceDetector.REASON_GROUP_LIST_ROW ||
+                reason == CardSurfaceDetector.REASON_OUTER_CARD_SURFACE) {
+                val inGroup = reason == CardSurfaceDetector.REASON_GROUP_LIST_ROW &&
+                    colors.enabledFor(HookRuntime.targetPackage, ComponentKeys.GROUP_CARD)
+                val parentOwned = reason == CardSurfaceDetector.REASON_OUTER_CARD_SURFACE &&
+                    generateSequence(view.parent as? View) { it.parent as? View }.take(6).any { parent ->
+                        synchronized(standaloneStates) { standaloneStates[parent]?.applied === parent.background &&
+                            standaloneStates[parent]?.applied != null }
+                    }
+                return if (colors.preserveCardAccent && colors.mode == CARD_BACKGROUND_SOFT_GLASS &&
+                    (inGroup || parentOwned)) ACCENT_ROW else null
+            }
+            // A disconnected row can have zero visible fill while its native animator
+            // still owns the same gradient and will reveal it again on connect.
+            if (colors.preserveCardAccent && standalone && reason == CardSurfaceDetector.REASON_TRANSPARENT_SURFACE)
+                return CardSurfaceDetector.key(view)
+        }
+        if (!standalone) return null
         if (DynamicPopupMaterialHook.owns(view)) return null
         if (explicitStandaloneCards.containsKey(view)) return CardSurfaceDetector.key(view)
         // The suspended action menu has its own material route and scope switch.
@@ -400,7 +518,7 @@ internal object StandaloneCardHooks {
         // A cloned selector/layer may keep an oversized inner rounded fill even when
         // the View's glass outline is correct. Draw the tint through the native card's
         // own round-rect radius instead of tinting every inner layer indiscriminately.
-        val drawable = originalCardRadius(view, state.original)?.let { radius ->
+        val drawable = materialCardRadius(view, state)?.let { radius ->
             GradientDrawable().apply {
                 setColor(color)
                 cornerRadius = radius
@@ -439,8 +557,13 @@ internal object StandaloneCardHooks {
     }.getOrNull()
 
     private fun setStandaloneBackground(view: View, drawable: Drawable, clipToOutline: Boolean) {
+        val state = synchronized(standaloneStates) { standaloneStates[view] }
+        val inset = com.ciallo.hyperbackground.hook.targets.securitycenter.home.SecurityHome.featureInsets(view,state?.original)
+        com.ciallo.hyperbackground.hook.targets.securitycenter.home.SecurityHome.record(view,inset)
         withStandaloneWrite {
-            view.background = drawable
+            view.background = if (inset == null) drawable else
+                android.graphics.drawable.InsetDrawable(drawable,inset.left,inset.top,inset.right,inset.bottom)
+            if (inset != null) state?.originalPadding?.let { view.setPadding(it.left,it.top,it.right,it.bottom) }
             if (view is Button) synchronized(standaloneStates) { standaloneStates[view] }?.let { state ->
                 state.originalPadding?.let { view.setPadding(it.left, it.top, it.right, it.bottom) }
                 view.minimumWidth = state.originalMinimumWidth

@@ -9,6 +9,7 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
@@ -16,6 +17,10 @@ import com.ciallo.hyperbackground.hook.runtime.HookRuntime
 import com.ciallo.hyperbackground.appearance.CARD_BACKGROUND_SOFT_GLASS
 import com.ciallo.hyperbackground.appearance.CARD_BACKGROUND_COLOR
 import com.ciallo.hyperbackground.appearance.CARD_BACKGROUND_FROST
+import com.ciallo.hyperbackground.appearance.CARD_BACKGROUND_LIQUID
+import com.ciallo.hyperbackground.appearance.KEY_DARK_LIQUID
+import com.ciallo.hyperbackground.appearance.KEY_LIGHT_LIQUID
+import com.ciallo.hyperbackground.hook.materials.render.ScopedLiquidSurfaces
 import com.ciallo.hyperbackground.appearance.ComponentKeys
 import com.ciallo.hyperbackground.appearance.KEY_APP_COMPONENT_DISABLED
 import com.ciallo.hyperbackground.appearance.KEY_APP_SCOPE_DISABLED
@@ -38,11 +43,16 @@ import com.ciallo.hyperbackground.hook.materials.render.DynamicSoftGlassDrawable
 import io.github.libxposed.api.XposedInterface.ExceptionMode
 import io.github.libxposed.api.XposedModule
 import java.lang.ref.WeakReference
+import java.lang.reflect.Method
+import java.lang.reflect.Modifier
+import com.ciallo.hyperbackground.hook.runtime.discovery.VerifiedMethodCache
+import org.luckypray.dexkit.DexKitBridge
 import java.util.Collections
 import java.util.WeakHashMap
 
 /** Own MIUIX search surfaces independently of rounded standalone cards. */
 internal object DynamicSearchMaterialHook {
+    private val liquid = ScopedLiquidSurfaces(MaterialHookDomains.card)
     private const val TAG = "HyperBackgroundSearch"
     private const val STUB = "miuix.appcompat.app.SearchModeStubView"
     private const val ACTION = "miuix.appcompat.internal.app.widget.SearchActionModeView"
@@ -53,6 +63,8 @@ internal object DynamicSearchMaterialHook {
     private val owners = Collections.synchronizedMap(WeakHashMap<View, View.OnAttachStateChangeListener>())
     private val pending = WeakHashMap<View, Pair<ViewTreeObserver, ViewTreeObserver.OnPreDrawListener>>()
     private val nativeMaterials = Collections.synchronizedMap(WeakHashMap<View, Pair<WeakReference<Any>, WeakReference<View>>>())
+    private val observedLegacyApply=WeakHashMap<View,Method>()
+    private val nativeEffects = WeakHashMap<View, Unit>()
     private val restoringNative = ThreadLocal<Boolean>()
     private val handler = Handler(Looper.getMainLooper())
     @Volatile private var palette = DynamicMaterialPalette()
@@ -61,7 +73,7 @@ internal object DynamicSearchMaterialHook {
         KEY_CUSTOM_CARD_ENABLED, KEY_CARD_BACKGROUND_MODE, KEY_DARK_CARD_BACKGROUND_MODE, KEY_COMPONENT_SEARCH,
         KEY_CARD_DARK_FOLLOWS_LIGHT, KEY_LIGHT_FROST_COLOR, KEY_DARK_FROST_COLOR,
         KEY_LIGHT_CARD_COLOR, KEY_DARK_CARD_COLOR, KEY_LIGHT_CARD_BLUR, KEY_DARK_CARD_BLUR,
-        KEY_LIGHT_SOFT_GLASS, KEY_DARK_SOFT_GLASS,
+        KEY_LIGHT_SOFT_GLASS, KEY_DARK_SOFT_GLASS, KEY_LIGHT_LIQUID, KEY_DARK_LIQUID,
         KEY_APP_SCOPE_DISABLED, KEY_APP_COMPONENT_DISABLED,
     )
     private val listener = SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
@@ -78,6 +90,12 @@ internal object DynamicSearchMaterialHook {
     }
 
     fun install(module: XposedModule, loader: ClassLoader, prefs: SharedPreferences) {
+        // Owners and their palette have independent lifecycles. A minor MIUIX private
+        // symbol change must not leave installed owner hooks using the empty palette.
+        preferences?.unregisterOnSharedPreferenceChangeListener(listener)
+        preferences = prefs
+        palette = DynamicMaterialPalette.read(prefs)
+        prefs.registerOnSharedPreferenceChangeListener(listener)
         val stub = Class.forName(STUB, false, loader)
         val action = Class.forName(ACTION, false, loader)
         val attach = ViewGroup::class.java.declaredMethods.first {
@@ -93,10 +111,83 @@ internal object DynamicSearchMaterialHook {
 
         // MIUIX overwrites the shader during floating/collapsed transitions. Run after its
         // per-view material setter, still before the frame is drawn.
-        val material = Class.forName(MATERIAL, false, loader)
-        val applyNative = material.getDeclaredMethod("applyMaterialEffects", View::class.java)
-            .apply { isAccessible = true }
-        val nativeEnabled = material.getMethod("isMaterialEnabled")
+        val material = runCatching { Class.forName(MATERIAL,false,loader) }.getOrNull() ?: return
+        val domain = MaterialHookDomains.card
+        val epoch = domain.generation
+        VerifiedMethodCache.resolveNames("search-native-material-v1", { domain.isCurrent(epoch) },
+            { names -> restoreSearchMembers(material, names) },
+            { discoverSearchMembers(material, loader) }) { api ->
+            installNativeMaterial(module, stub, action, api)
+        }
+    }
+
+    private data class NativeMaterialApi(
+        val apply: java.lang.reflect.Method,
+        val clear: java.lang.reflect.Method,
+        val enabled: java.lang.reflect.Method,
+    )
+
+    private fun restoreSearchMembers(type: Class<*>, names: List<String>): NativeMaterialApi? = runCatching {
+        if (names.size != 3 || names.distinct().size != 3) return null
+        if (type.declaredFields.count { !Modifier.isStatic(it.modifiers) &&
+                ViewGroup::class.java.isAssignableFrom(it.type) } != 1) return null
+        val apply = type.getDeclaredMethod(names[0], View::class.java)
+        val clear = type.getDeclaredMethod(names[1], View::class.java)
+        val enabled = type.getDeclaredMethod(names[2])
+        if (listOf(apply, clear, enabled).any { Modifier.isStatic(it.modifiers) } ||
+            apply.returnType != Void.TYPE || clear.returnType != Void.TYPE ||
+            enabled.returnType != Boolean::class.javaPrimitiveType) return null
+        listOf(apply, clear, enabled).forEach { it.isAccessible = true }
+        NativeMaterialApi(apply, clear, enabled)
+    }.getOrNull()
+
+    /** Both MIUIX releases route apply and clear through separate per-child loops.
+     * Only the apply callback reads display metrics for physical blur radii.
+     * The enabled getter reads the same Boolean written by the two-Boolean
+     * transition; no member-name or first-match assumptions are necessary.
+     */
+    private fun discoverSearchMembers(type: Class<*>, loader: ClassLoader): List<String>? {
+        System.loadLibrary("dexkit")
+        DexKitBridge.create(loader, false).use { bridge ->
+            val owner = bridge.getClassData(type) ?: return null
+            fun perView(method: org.luckypray.dexkit.result.MethodData) =
+                method.returnTypeName == "void" && method.paramTypeNames == listOf("android.view.View")
+            val loops = owner.methods.filter { method ->
+                method.returnTypeName == "void" && method.paramTypeNames.isEmpty() &&
+                    method.invokes.any { it.name == "getChildAt" && it.returnTypeName == "android.view.View" } &&
+                    method.invokes.any { it.name == "getVisibility" && it.returnTypeName == "int" } &&
+                    method.invokes.count { it.className == type.name && perView(it) } == 1
+            }
+            val pair = loops.flatMap { loop -> loop.invokes.filter { it.className == type.name && perView(it) } }
+                .distinctBy { it.descriptor }
+            val apply = pair.singleOrNull { method ->
+                method.invokes.any { it.className == "android.content.res.Resources" && it.name == "getDisplayMetrics" }
+            } ?: return null
+            val clear = pair.singleOrNull { it.descriptor != apply.descriptor } ?: return null
+            val transition = owner.methods.singleOrNull { method ->
+                method.returnTypeName == "void" && method.paramTypeNames == listOf("boolean", "boolean") &&
+                    method.usingFields.any { use -> use.field.className == type.name &&
+                        use.field.typeName == "boolean" &&
+                        use.field.writers.any { it.descriptor == method.descriptor } }
+            } ?: return null
+            val state = transition.usingFields.map { it.field }.distinctBy { it.descriptor }.singleOrNull {
+                it.className == type.name && it.typeName == "boolean" &&
+                    it.writers.any { writer -> writer.descriptor == transition.descriptor }
+            } ?: return null
+            val getter = owner.methods.singleOrNull { method ->
+                method.returnTypeName == "boolean" && method.paramTypeNames.isEmpty() &&
+                    method.usingFields.map { it.field }.distinctBy { it.descriptor }.let {
+                        it.size == 1 && it.single().descriptor == state.descriptor
+                    }
+            } ?: return null
+            return listOf(apply.name, clear.name, getter.name)
+        }
+    }
+
+    private fun installNativeMaterial(module: XposedModule, stub: Class<*>, action: Class<*>, api: NativeMaterialApi) {
+        val applyNative = api.apply
+        val clearNative = api.clear
+        val nativeEnabled = api.enabled
         MaterialHookDomains.card.hook(module, applyNative).setExceptionMode(ExceptionMode.PROTECTIVE)
             .setId("dynamic-search:native-material").intercept { chain ->
                 val result = chain.proceed()
@@ -104,7 +195,10 @@ internal object DynamicSearchMaterialHook {
                 val owner = findOwner(view, stub, action)
                 if (owner != null) {
                     watch(owner)
+                    val nativeOwnsShader = runCatching { nativeEnabled.invoke(chain.thisObject) == true }
+                        .getOrDefault(true)
                     ownedChildren(owner).forEach { surface ->
+                        if (nativeOwnsShader) nativeEffects[surface] = Unit else nativeEffects.remove(surface)
                         chain.thisObject?.let {
                             nativeMaterials[surface] = WeakReference(it) to WeakReference(view)
                         }
@@ -113,13 +207,15 @@ internal object DynamicSearchMaterialHook {
                 }
                 result
             }
-        val clearNative = material.getDeclaredMethod("clearMaterialEffects", View::class.java)
-            .apply { isAccessible = true }
         MaterialHookDomains.card.hook(module, clearNative).setExceptionMode(ExceptionMode.PROTECTIVE)
             .setId("dynamic-search:native-clear").intercept { chain ->
                 val view = chain.getArg(0) as? View
                 val owner = view?.let { findOwner(it, stub, action) }
-                if (owner != null) ownedChildren(owner).forEach { restore(it, false) }
+                if (owner != null) ownedChildren(owner).forEach {
+                    nativeEffects.remove(it)
+                    liquid.release(it)
+                    restore(it, false)
+                }
                 chain.proceed()
             }
         reapplyNative = refresh@{ surface ->
@@ -135,10 +231,6 @@ internal object DynamicSearchMaterialHook {
                 }
             }
         }
-        preferences?.unregisterOnSharedPreferenceChangeListener(listener)
-        preferences = prefs
-        palette = DynamicMaterialPalette.read(prefs)
-        prefs.registerOnSharedPreferenceChangeListener(listener)
     }
 
     private fun applyChildren(owner: View) {
@@ -183,7 +275,9 @@ internal object DynamicSearchMaterialHook {
                 removePending(v)
                 if (!MaterialHookDomains.card.isCurrent(token)) return
                 ownedChildren(v).forEach { child ->
+                    nativeEffects.remove(child)
                     nativeMaterials.remove(child)
+                    observedLegacyApply.remove(child)
                     restore(child, false)
                 }
             }
@@ -198,6 +292,7 @@ internal object DynamicSearchMaterialHook {
         preferences = null
         handler.removeCallbacksAndMessages(null)
         palette = DynamicMaterialPalette()
+        liquid.clear()
         synchronized(owners) { owners.entries.map { it.key to it.value } }.forEach { (owner, attach) ->
             owner.removeOnAttachStateChangeListener(attach)
             removePending(owner)
@@ -208,7 +303,9 @@ internal object DynamicSearchMaterialHook {
             runCatching { restore(view) }
         }
         tracked.clear()
+        nativeEffects.clear()
         nativeMaterials.clear()
+        observedLegacyApply.clear()
         reapplyNative = null
         restoringNative.remove()
     }
@@ -245,6 +342,14 @@ internal object DynamicSearchMaterialHook {
 
     private fun apply(view: View) {
         val config = palette.forContext(view.context)
+        if (config.mode == CARD_BACKGROUND_LIQUID && config.enabledFor(HookRuntime.targetPackage, ComponentKeys.SEARCH)) {
+            if (tracked.containsKey(view)) restore(view)
+            // An active MIUIX search shader is not reconstructible; keep its native surface
+            // rather than layering an opaque/blurred RenderNode under the liquid lens.
+            if (nativeEffects.containsKey(view)) liquid.release(view) else liquid.apply(view, config)
+            return
+        }
+        liquid.release(view)
         if (!config.enabledFor(HookRuntime.targetPackage, ComponentKeys.SEARCH)) {
             restore(view)
             return

@@ -16,8 +16,10 @@ object ComponentKeys {
     const val GROUP_CARD = "group_card"
     const val STANDALONE_CARD = "standalone_card"
     const val POPUP = "popup"
+    const val BOTTOM_SHEET = "bottom_sheet"
     const val SEARCH = "search"
     const val FLOATING_BAR = "floating_bar"
+    const val FLOATING_NAV_BAR = "floating_nav_bar"
     const val TOP_BAR_BUTTON = "top_bar_button"
 
     /**
@@ -32,12 +34,21 @@ object ComponentKeys {
         GROUP_CARD,
         STANDALONE_CARD,
         POPUP,
+        BOTTOM_SHEET,
         SEARCH,
         FLOATING_BAR,
+        FLOATING_NAV_BAR,
         TOP_BAR_BUTTON,
         GLOBAL_WALLPAPER,
         LAYOUT_CLEANUP,
     )
+
+    /** The first read of older configurations retains their modal popup exclusions. */
+    fun migrateExclusions(entries: Set<String>, separateSheet: Boolean, separateNav: Boolean): Set<String> =
+        entries + (if (separateSheet) emptyList() else entries.filter { componentOf(it)==POPUP }
+            .map { encode(BOTTOM_SHEET,packageOf(it)) }) +
+            (if (separateNav) emptyList() else entries.filter { componentOf(it)==FLOATING_BAR }
+                .map { encode(FLOATING_NAV_BAR,packageOf(it)) })
 
     private const val SEPARATOR = '|'
 

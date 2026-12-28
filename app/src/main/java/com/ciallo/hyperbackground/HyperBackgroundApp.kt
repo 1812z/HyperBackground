@@ -16,7 +16,7 @@ class HyperBackgroundApp : Application(), XposedServiceHelper.OnServiceListener 
         super.onCreate()
         XposedServiceHelper.registerListener(this)
         // 每次进程启动按当前随机背景设置校正开机接收器启用状态。
-        updateBootReceiverState(this)
+        ConfigManager.get(this).onBackgroundScopeChanged()
     }
 
     companion object {
@@ -35,7 +35,7 @@ class HyperBackgroundApp : Application(), XposedServiceHelper.OnServiceListener 
          */
         fun updateBootReceiverState(context: Context) {
             val config = ConfigManager.get(context)
-            val enabled = config.getBoolean(BackgroundContract.UI_RANDOM_BG_ENABLED, false)
+            val enabled = config.refreshableRandomSlots().isNotEmpty()
             val mode = config.getInt(BackgroundContract.UI_RANDOM_BG_MODE, BackgroundContract.RANDOM_BG_MODE_MANUAL)
             val bootWanted = enabled && (
                 mode == BackgroundContract.RANDOM_BG_MODE_BOOT ||

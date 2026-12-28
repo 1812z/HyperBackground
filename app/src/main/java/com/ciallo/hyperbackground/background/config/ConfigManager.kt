@@ -29,7 +29,15 @@ class ConfigManager private constructor(private val context: Context) : SharedPr
         }
         // 拨号盘槽位已从随机背景中移除（整屏宽度渲染基准与其它槽位不同，随机图无法正确居中）。
         // 清理历史数据，避免 hook 侧仍按旧配置对拨号盘生效而 UI 已无法关闭。
-        migrateRemoveDialpadFromRandom()
+        LegacySettingsMedia.adopt(context, preferences, backgroundsDir)
+        if (!preferences.getBoolean(BackgroundSources.MIGRATED, false)) {
+            migrateRemoveDialpadFromRandom()
+            val manual = backgroundsDir.listFiles().orEmpty().asSequence()
+                .filter { it.isFile && it.name.endsWith(".bin") && !it.name.endsWith(".random.bin") }
+                .map { it.name.removeSuffix(".bin") }.toMutableSet()
+            if (uiBackgroundFile.isFile) manual += BackgroundContract.RANDOM_SLOT_UI
+            BackgroundSources.migrate(preferences, manual)
+        }
         ensurePageRandomToken()
     }
 
@@ -67,7 +75,9 @@ class ConfigManager private constructor(private val context: Context) : SharedPr
     val uiRandomBackgroundFile: File
         get() = File(context.filesDir, "ui_background.random.bin")
 
-    fun backgroundFile(slot: String): File = File(backgroundsDir, "$slot.bin")
+    private fun canonicalFile(slot: String) = File(backgroundsDir, "$slot.bin")
+
+    fun backgroundFile(slot: String): File = LegacySettingsMedia.readFile(context, preferences, canonicalFile(slot), slot)
 
     fun randomBackgroundFile(slot: String): File = File(backgroundsDir, "$slot.random.bin")
 
@@ -81,86 +91,64 @@ class ConfigManager private constructor(private val context: Context) : SharedPr
         getString(BackgroundContract.MIME_PREFIX + slot, "application/octet-stream")
             ?: "application/octet-stream"
 
-    /**
-     * 当前实际生效的背景文件：随机开关开启 + 槽位被勾选 + random 文件存在时返回 random 图，
-     * 否则返回手动背景文件。
-     */
-    fun currentBackgroundFile(slot: String): File {
-        val randomOn = getBoolean(BackgroundContract.UI_RANDOM_BG_ENABLED, false)
-        val randomSlots = getStringSet(BackgroundContract.UI_RANDOM_BG_SLOTS, mutableSetOf()) ?: emptySet()
-        val random = randomBackgroundFile(sharedSlot(slot) ?: slot)
-        return if (randomOn && slot in randomSlots && random.isFile) random else backgroundFile(slot)
-    }
+    fun backgroundSource(slot: String) = BackgroundSources.read(preferences, slot)
+    fun effectiveBackgroundSource(slot: String) = BackgroundSources.resolve(preferences, slot).mode
 
-    /** 当前实际生效的模块自身 UI 背景文件（随机优先）。 */
-    fun currentUiBackgroundFile(): File {
-        val randomOn = getBoolean(BackgroundContract.UI_RANDOM_BG_ENABLED, false)
-        val randomSlots = getStringSet(BackgroundContract.UI_RANDOM_BG_SLOTS, mutableSetOf()) ?: emptySet()
-        val random = sharedSlot(BackgroundContract.RANDOM_SLOT_UI)?.let(::randomBackgroundFile) ?: uiRandomBackgroundFile
-        return if (randomOn && BackgroundContract.RANDOM_SLOT_UI in randomSlots && random.isFile) {
-            random
-        } else {
-            uiBackgroundFile
-        }
-    }
-
-    /** 当前实际生效的背景 mime（随机优先）。 */
-    fun currentBackgroundMime(slot: String): String {
-        val file = currentBackgroundFile(slot)
-        return if (file != backgroundFile(slot)) {
-            getString(BackgroundContract.RANDOM_MIME_PREFIX + (sharedSlot(slot) ?: slot), "image/jpeg") ?: "image/jpeg"
-        } else {
-            backgroundMime(slot)
-        }
-    }
-
-    /** 当前实际生效的模块自身 UI 背景 mime（随机优先）。 */
-    fun currentUiBackgroundMime(): String {
-        val file = currentUiBackgroundFile()
-        val shared = sharedSlot(BackgroundContract.RANDOM_SLOT_UI)
-        if (shared != null && file == randomBackgroundFile(shared)) {
-            return getString(BackgroundContract.RANDOM_MIME_PREFIX + shared, null) ?: "image/jpeg"
-        }
-        return if (file == uiRandomBackgroundFile) {
-            getString(BackgroundContract.UI_RANDOM_BG_UI_MIME, "image/jpeg") ?: "image/jpeg"
-        } else {
-            getString(BackgroundContract.UI_BG_MIME, "image/*") ?: "image/*"
-        }
-    }
-
-    /** 随机背景已启用的槽位集合。 */
-    fun randomSlots(): Set<String> =
-        getStringSet(BackgroundContract.UI_RANDOM_BG_SLOTS, mutableSetOf()) ?: emptySet()
-
-    /** 随机背景中被固定的槽位集合（固定=启用但跳过刷新）。 */
-    fun pinnedRandomSlots(): Set<String> =
-        getStringSet(BackgroundContract.UI_RANDOM_BG_PINNED, mutableSetOf()) ?: emptySet()
-
-    /** 实际需要刷新（换图）的槽位：启用但未固定。 */
-    fun refreshableRandomSlots(): Set<String> = randomSlots() - pinnedRandomSlots()
-
-    /** 槽位随机状态：0=不使用，1=随刷新，2=固定。 */
-    fun randomSlotState(slot: String): Int = when {
-        slot !in randomSlots() -> 0
-        slot in pinnedRandomSlots() -> 2
-        else -> 1
-    }
-
-    /** 设置槽位随机状态（0/1/2），同时维护 SLOTS 与 PINNED 两个集合。 */
     @Synchronized
-    fun setRandomSlotState(slot: String, state: Int) {
-        val slots = randomSlots().toMutableSet()
-        val pinned = pinnedRandomSlots().toMutableSet()
-        when (state) {
-            0 -> { slots.remove(slot); pinned.remove(slot) }
-            1 -> { slots.add(slot); pinned.remove(slot) }
-            2 -> { slots.add(slot); pinned.add(slot) }
-        }
-        edit()
-            .putStringSet(BackgroundContract.UI_RANDOM_BG_SLOTS, slots)
-            .putStringSet(BackgroundContract.UI_RANDOM_BG_PINNED, pinned)
-            .apply()
+    fun setBackgroundSource(slot: String, mode: BackgroundSourceMode) {
+        require(BackgroundSources.valid(slot))
+        require(mode != BackgroundSourceMode.INHERIT ||
+            (slot != BackgroundContract.GLOBAL && slot != BackgroundContract.RANDOM_SLOT_UI))
+        if (backgroundSource(slot) == mode) return
+        edit().putString(BackgroundSources.key(slot), mode.name).remove(BackgroundSources.pinKey(slot)).apply()
+        onBackgroundScopeChanged()
     }
+
+    /** Called only after the shared rotation gate has reserved a page request.
+     * This bookkeeping is local to the module process; hooked applications never set it. */
+    internal fun recordPageRandomAttempt(now: Long): Boolean =
+        preferences.edit().putLong(BackgroundContract.UI_RANDOM_BG_PAGE_LAST_ATTEMPT, now).commit()
+
+    fun onBackgroundScopeChanged() {
+        HyperBackgroundApp.updateBootReceiverState(context)
+        if (refreshableRandomSlots().isNotEmpty() && BackgroundSources.generation(preferences) == null) {
+            com.ciallo.hyperbackground.background.rotation.RandomBackgroundFetcher.ensureCached(context)
+        }
+    }
+
+    private fun choiceFile(slot: String): File {
+        val choice = BackgroundSources.resolve(preferences, slot)
+        return when (choice.mode) {
+            BackgroundSourceMode.RANDOM -> {
+                val media = BackgroundSources.randomMedia(preferences, choice.owner)
+                if (media == BackgroundContract.RANDOM_SLOT_UI) uiRandomBackgroundFile else randomBackgroundFile(media)
+            }
+            BackgroundSourceMode.CUSTOM ->
+                if (choice.owner == BackgroundContract.RANDOM_SLOT_UI) uiBackgroundFile else backgroundFile(choice.owner)
+            // A directory is not a media file. Existing callers check isFile before loading.
+            else -> backgroundsDir
+        }
+    }
+
+    fun currentBackgroundFile(slot: String): File = choiceFile(slot)
+    fun currentUiBackgroundFile(): File = choiceFile(BackgroundContract.RANDOM_SLOT_UI)
+
+    fun currentBackgroundMime(slot: String): String {
+        val choice = BackgroundSources.resolve(preferences, slot)
+        if (choice.mode == BackgroundSourceMode.RANDOM) {
+            val media = BackgroundSources.randomMedia(preferences, choice.owner)
+            val key = if (media == BackgroundContract.RANDOM_SLOT_UI) BackgroundContract.UI_RANDOM_BG_UI_MIME
+                else BackgroundContract.RANDOM_MIME_PREFIX + media
+            return getString(key, null) ?: "image/jpeg"
+        }
+        return if (choice.owner == BackgroundContract.RANDOM_SLOT_UI) getString(BackgroundContract.UI_BG_MIME, null) ?: "image/*"
+            else backgroundMime(choice.owner)
+    }
+
+    fun currentUiBackgroundMime(): String = currentBackgroundMime(BackgroundContract.RANDOM_SLOT_UI)
+    fun refreshableRandomSlots(): Set<String> = BackgroundSources.consumers(preferences)
+    private fun pinnedRandomSlots(): Set<String> = BackgroundSources.candidates(preferences)
+        .filterTo(mutableSetOf()) { BackgroundSources.frozen(preferences, it) }
 
     fun backgroundOpacity(slot: String): Int =
         getInt(BackgroundContract.OPACITY_PREFIX + slot, 100).coerceIn(0, 100)
@@ -173,10 +161,10 @@ class ConfigManager private constructor(private val context: Context) : SharedPr
 
     @Synchronized
     fun saveBackground(slot: String, uri: Uri, mime: String) {
-        copyMedia(backgroundFile(slot), uri)
-        syncMedia(BackgroundContract.remoteMediaName(slot), backgroundFile(slot))
-        val file = backgroundFile(slot)
-        edit()
+        val file = canonicalFile(slot)
+        copyMedia(file, uri)
+        syncMedia(BackgroundContract.remoteMediaName(slot), file)
+        edit().remove(LegacySettingsMedia.aliasKey(slot)).remove(LegacySettingsMedia.pendingKey(slot))
             .putString(BackgroundContract.MIME_PREFIX + slot, mime)
             .putLong(BackgroundContract.SIZE_PREFIX + slot, file.length())
             .putLong(BackgroundContract.MODIFIED_PREFIX + slot, file.lastModified())
@@ -191,10 +179,10 @@ class ConfigManager private constructor(private val context: Context) : SharedPr
 
     @Synchronized
     fun clearBackground(slot: String): Boolean {
-        val file = backgroundFile(slot)
+        val file = canonicalFile(slot)
         if (file.exists() && !file.delete()) return false
         syncMedia(BackgroundContract.remoteMediaName(slot), null)
-        edit()
+        edit().remove(LegacySettingsMedia.aliasKey(slot)).remove(LegacySettingsMedia.pendingKey(slot))
             .remove(BackgroundContract.MIME_PREFIX + slot)
             .remove(BackgroundContract.SIZE_PREFIX + slot)
             .remove(BackgroundContract.MODIFIED_PREFIX + slot)
@@ -219,7 +207,7 @@ class ConfigManager private constructor(private val context: Context) : SharedPr
     fun importRandomBackground(slot: String, source: File, mime: String) {
         if (slot == BackgroundContract.SHARED) {
             val targets = refreshableRandomSlots()
-            if (targets.isEmpty() || !getBoolean(BackgroundContract.UI_RANDOM_BG_ENABLED, false)) return
+            if (targets.isEmpty()) return
             val old = getString(BackgroundContract.GENERATION, null)
             // Freeze the previous image only for slots pinned since the last rotation.
             if (old != null && old in BackgroundContract.sharedSlots && randomBackgroundFile(old).isFile) {
@@ -278,7 +266,7 @@ class ConfigManager private constructor(private val context: Context) : SharedPr
     @Synchronized
     fun syncToRemote(service: XposedService? = HyperBackgroundApp.xposedService) {
         service ?: return
-        RemoteBackgroundSync.syncAll(preferences, backgroundsDir, service)
+        RemoteBackgroundSync.syncAll(preferences, backgroundsDir, service, ::backgroundFile)
     }
 
     private fun copyMedia(target: File, uri: Uri) {

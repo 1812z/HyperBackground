@@ -1,7 +1,5 @@
 package com.ciallo.hyperbackground.hook.targets.messaging
 
-import com.ciallo.hyperbackground.hook.background.config.HookBackgroundSource
-
 import android.app.Activity
 import android.content.Context
 import android.os.SystemClock
@@ -38,7 +36,9 @@ internal fun applyMmsHome(activity: Activity?) {
     if (activity == null) return
     removeMmsChat(activity)
     applyLayer(activity, BackgroundContract.MMS, MMS_SESSION, false)
-    if (isMmsListActivity(activity.javaClass.name)) {
+    if (activity.getAdditionalInstanceField(MMS_SESSION) == null) {
+        removeMmsSurfaceRescan(activity)
+    } else if (isMmsListActivity(activity.javaClass.name)) {
         adaptMmsListSurfaces(activity, false)
         installMmsSurfaceRescan(activity)
     }
@@ -47,13 +47,9 @@ internal fun applyMmsHome(activity: Activity?) {
 internal fun applyMmsChat(activity: Activity?) {
     if (activity == null) return
     removeMmsHome(activity)
-    // 聊天页未单独设置背景时跟随短信主页图（主页也无图则 applyLayer 不渲染）。
-    val slot = if (HookBackgroundSource.query(activity, BackgroundContract.MMS_CHAT).exists) {
-        BackgroundContract.MMS_CHAT
-    } else {
-        BackgroundContract.MMS
-    }
-    applyLayer(activity, slot, MMS_CHAT_SESSION, false)
+    // DEFAULT is intentionally empty; the resolver alone decides when to inherit.
+    applyLayer(activity, BackgroundContract.MMS_CHAT, MMS_CHAT_SESSION, false)
+    MmsComposerSurface.apply(activity)
 }
 
 // 列表类主页：列表项 selector 是纯白实底，需要中性色递归清除 + 重扫监听。
@@ -185,8 +181,10 @@ private fun removeMmsChat(activity: Activity?) {
 internal fun onMmsViewBackgroundChanged(view: View?) {
     if (view == null) return
     try {
+        if(MmsComposerSurface.onBackgroundChanged(view))return
+        if (MmsVerificationCards.owns(view)) return
         val activity = findActivity(view.context) ?: return
-        if (!isMmsListActivity(activity.javaClass.name)) return
+        if (!isMmsListActivity(activity.javaClass.name) || activity.getAdditionalInstanceField(MMS_SESSION) == null) return
         val content = activity.findViewById<View>(android.R.id.content) ?: return
         if (!isDescendant(view, content) || isTransientPopup(view)) return
         val bg = view.background

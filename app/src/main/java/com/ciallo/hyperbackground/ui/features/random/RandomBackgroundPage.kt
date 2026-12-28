@@ -3,7 +3,10 @@ package com.ciallo.hyperbackground.ui.features.random
 import com.ciallo.hyperbackground.ui.components.PreferenceVisibility
 import com.ciallo.hyperbackground.ui.components.SettingsActionWithArrow
 import com.ciallo.hyperbackground.ui.features.featureIcon
-import androidx.compose.foundation.layout.Arrangement
+import com.ciallo.hyperbackground.background.rotation.RandomPageInterval
+import com.ciallo.hyperbackground.ui.components.SettingsItemMargin
+import top.yukonga.miuix.kmp.preference.SliderPreference
+import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,7 +32,6 @@ import top.yukonga.miuix.kmp.basic.Text
 import com.ciallo.hyperbackground.ui.components.AppActionTextButton as TextButton
 import top.yukonga.miuix.kmp.icon.symbol.*
 import com.ciallo.hyperbackground.ui.components.PreferenceDropdown
-import com.ciallo.hyperbackground.ui.components.PreferenceSwitch
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.ciallo.hyperbackground.ui.features.FeatureList
 
@@ -40,13 +42,13 @@ fun RandomBackgroundPage(
     padding: PaddingValues = PaddingValues(0.dp),
 ) {
     val config = activity.config
-    var enabled by remember {
-        mutableStateOf(config.getBoolean(BackgroundContract.UI_RANDOM_BG_ENABLED, false))
-    }
     var mode by remember {
         mutableIntStateOf(
             config.getInt(BackgroundContract.UI_RANDOM_BG_MODE, BackgroundContract.RANDOM_BG_MODE_MANUAL),
         )
+    }
+    var intervalIndex by remember {
+        mutableIntStateOf(RandomPageInterval.minutes.indexOf(RandomPageInterval.selected(config)))
     }
     var category by remember {
         mutableStateOf(config.getString(BackgroundContract.UI_RANDOM_BG_CATEGORY, "") ?: "")
@@ -92,120 +94,125 @@ fun RandomBackgroundPage(
 
     FeatureList(modifier, padding) {
         item {
+            SectionTitle(stringResource(R.string.random_trigger))
             AppCard(Modifier.fillMaxWidth()) {
-                PreferenceSwitch(
-                    title = stringResource(R.string.random_background),
-                    icon = featureIcon(R.string.random_background),
-                    summary = stringResource(R.string.random_entry_summary),
-                    checked = enabled,
-                    onCheckedChange = {
-                        enabled = it
-                        config.edit().putBoolean(BackgroundContract.UI_RANDOM_BG_ENABLED, it).apply()
+                PreferenceDropdown(
+                    title = stringResource(R.string.random_mode),
+                    icon = featureIcon(R.string.random_mode),
+                    summary = null,
+                    items = modeOptions,
+                    selectedIndex = mode.coerceIn(modeOptions.indices),
+                    onSelectedIndexChange = {
+                        mode = it
+                        config.edit()
+                            .putInt(BackgroundContract.UI_RANDOM_BG_MODE, it)
+                            .apply()
                         HyperBackgroundApp.updateBootReceiverState(activity)
-                        activity.refreshUi()
                     },
                 )
-            }
-        }
-        item {
-            PreferenceVisibility(enabled) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Column {
-                        SectionTitle(stringResource(R.string.random_trigger))
-                        AppCard(Modifier.fillMaxWidth()) {
-                            PreferenceDropdown(
-                                title = stringResource(R.string.random_mode),
-                                icon = featureIcon(R.string.random_mode),
-                                summary = null,
-                                items = modeOptions,
-                                selectedIndex = mode.coerceIn(modeOptions.indices),
-                                onSelectedIndexChange = {
-                                    mode = it
-                                    config.edit()
-                                        .putInt(BackgroundContract.UI_RANDOM_BG_MODE, it)
-                                        .apply()
-                                    HyperBackgroundApp.updateBootReceiverState(activity)
-                                },
-                            )
-                            PreferenceVisibility(mode == BackgroundContract.RANDOM_BG_MODE_PAGE) {
-                                Text(
-                                    text = stringResource(R.string.random_mode_page_hint),
-                                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                )
-                            }
-                        }
-                    }
-                    Column {
-                        SectionTitle(stringResource(R.string.random_source_title))
-                        AppCard(Modifier.fillMaxWidth()) {
-                            PreferenceDropdown(
-                                title = stringResource(R.string.random_source_type),
-                                icon = featureIcon(R.string.random_source_type),
-                                summary = null,
-                                items = sourceOptions,
-                                selectedIndex = source.coerceIn(sourceOptions.indices),
-                                onSelectedIndexChange = {
-                                    source = it
-                                    config.edit()
-                                        .putInt(BackgroundContract.UI_RANDOM_BG_SOURCE, it)
-                                        .apply()
-                                },
-                            )
-                            PreferenceVisibility(source == BackgroundContract.RANDOM_BG_SOURCE_API) {
-                                Column {
-                                    SettingsActionWithArrow(
-                                        title = stringResource(R.string.api_address),
-                                        summary = config.getString(
-                                            BackgroundContract.UI_RANDOM_BG_API,
-                                            RandomBackgroundFetcher.DEFAULT_API,
-                                        ) ?: RandomBackgroundFetcher.DEFAULT_API,
-                                        icon = featureIcon(R.string.api_address),
-                                        onClick = { showApiDialog = true },
-                                    )
-                                    PreferenceDropdown(
-                                        title = stringResource(R.string.random_category),
-                                        icon = featureIcon(R.string.random_category),
-                                        summary = null,
-                                        items = categoryLabels,
-                                        selectedIndex = categoryIndex,
-                                        onSelectedIndexChange = { idx ->
-                                            category = categoryOptions[idx].first
-                                            config.edit()
-                                                .putString(
-                                                    BackgroundContract.UI_RANDOM_BG_CATEGORY,
-                                                    categoryOptions[idx].first,
-                                                )
-                                                .apply()
-                                        },
-                                    )
-                                }
-                            }
-                            PreferenceVisibility(source == BackgroundContract.RANDOM_BG_SOURCE_LOCAL) {
-                                LocalLibraryControls(localLibrary)
-                            }
-                        }
-                    }
-                    Column {
-                        SectionTitle(stringResource(R.string.random_slots_title))
-                        RandomSlotControls(activity)
-                    }
-                    TextButton(
-                        text = if (busy) {
-                            stringResource(R.string.random_fetching)
-                        } else {
-                            stringResource(R.string.random_fetch)
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                        enabled = !busy && !localLibrary.busy,
-                        onClick = {
-                            busy = true
-                            fetchAll(activity) { busy = false }
+                PreferenceVisibility(mode == BackgroundContract.RANDOM_BG_MODE_PAGE) {
+                    val minutes = RandomPageInterval.minutes[intervalIndex]
+                    val timeText = if (minutes >= 120) {
+                        stringResource(R.string.random_interval_hours, minutes / 60)
+                    } else stringResource(R.string.random_interval_minutes, minutes)
+                    // Positions are evenly spaced; actual time values use the requested non-linear steps.
+                    SliderPreference(
+                        title = stringResource(R.string.random_page_interval),
+                        value = intervalIndex.toFloat(),
+                        valueText = timeText,
+                        valueRange = 0f..RandomPageInterval.minutes.lastIndex.toFloat(),
+                        steps = RandomPageInterval.minutes.size - 2,
+                        showKeyPoints = true,
+                        insideMargin = SettingsItemMargin,
+                        onValueChange = { intervalIndex = it.roundToInt().coerceIn(RandomPageInterval.minutes.indices) },
+                        onValueChangeFinished = {
+                            config.edit().putInt(BackgroundContract.UI_RANDOM_BG_PAGE_INTERVAL_MINUTES,
+                                RandomPageInterval.minutes[intervalIndex]).apply()
                         },
                     )
                 }
             }
+        }
+        item {
+            PreferenceVisibility(mode == BackgroundContract.RANDOM_BG_MODE_PAGE) {
+                AppCard(Modifier.fillMaxWidth()) {
+                    Text(
+                        text = stringResource(R.string.random_mode_page_hint),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                }
+            }
+        }
+        item {
+            SectionTitle(stringResource(R.string.random_source_title))
+            AppCard(Modifier.fillMaxWidth()) {
+                PreferenceDropdown(
+                    title = stringResource(R.string.random_source_type),
+                    icon = featureIcon(R.string.random_source_type),
+                    summary = null,
+                    items = sourceOptions,
+                    selectedIndex = source.coerceIn(sourceOptions.indices),
+                    onSelectedIndexChange = {
+                        source = it
+                        config.edit()
+                            .putInt(BackgroundContract.UI_RANDOM_BG_SOURCE, it)
+                            .apply()
+                    },
+                )
+                PreferenceVisibility(source == BackgroundContract.RANDOM_BG_SOURCE_API) {
+                    Column {
+                        SettingsActionWithArrow(
+                            title = stringResource(R.string.api_address),
+                            summary = config.getString(
+                                BackgroundContract.UI_RANDOM_BG_API,
+                                RandomBackgroundFetcher.DEFAULT_API,
+                            ) ?: RandomBackgroundFetcher.DEFAULT_API,
+                            icon = featureIcon(R.string.api_address),
+                            onClick = { showApiDialog = true },
+                        )
+                        PreferenceDropdown(
+                            title = stringResource(R.string.random_category),
+                            icon = featureIcon(R.string.random_category),
+                            summary = null,
+                            items = categoryLabels,
+                            selectedIndex = categoryIndex,
+                            onSelectedIndexChange = { idx ->
+                                category = categoryOptions[idx].first
+                                config.edit()
+                                    .putString(
+                                        BackgroundContract.UI_RANDOM_BG_CATEGORY,
+                                        categoryOptions[idx].first,
+                                    )
+                                    .apply()
+                            },
+                        )
+                    }
+                }
+                PreferenceVisibility(source == BackgroundContract.RANDOM_BG_SOURCE_LOCAL) {
+                    LocalLibraryControls(localLibrary)
+                }
+            }
+        }
+        item {
+            SectionTitle(stringResource(R.string.random_slots_title))
+            RandomSlotControls(activity)
+        }
+        item {
+            TextButton(
+                text = if (busy) {
+                    stringResource(R.string.random_fetching)
+                } else {
+                    stringResource(R.string.random_fetch)
+                },
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.textButtonColorsPrimary(),
+                enabled = !busy && !localLibrary.busy,
+                onClick = {
+                    busy = true
+                    fetchAll(activity) { busy = false }
+                },
+            )
         }
     }
 

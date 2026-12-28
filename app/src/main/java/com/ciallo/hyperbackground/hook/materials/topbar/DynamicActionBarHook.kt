@@ -15,6 +15,10 @@ import android.view.View
 import android.view.ViewGroup
 import com.ciallo.hyperbackground.background.config.BackgroundContract
 import com.ciallo.hyperbackground.hook.runtime.HookRuntime
+import com.ciallo.hyperbackground.appearance.CARD_BACKGROUND_LIQUID
+import com.ciallo.hyperbackground.appearance.KEY_DARK_LIQUID
+import com.ciallo.hyperbackground.appearance.KEY_LIGHT_LIQUID
+import com.ciallo.hyperbackground.hook.materials.render.ScopedLiquidSurfaces
 import com.ciallo.hyperbackground.appearance.ComponentKeys
 import com.ciallo.hyperbackground.appearance.KEY_APP_COMPONENT_DISABLED
 import com.ciallo.hyperbackground.appearance.KEY_APP_SCOPE_DISABLED
@@ -39,6 +43,9 @@ import com.ciallo.hyperbackground.hook.materials.render.DynamicMaterialPalette
 import com.ciallo.hyperbackground.hook.materials.render.DynamicSoftGlassDrawable
 import io.github.libxposed.api.XposedInterface.ExceptionMode
 import io.github.libxposed.api.XposedModule
+import com.ciallo.hyperbackground.hook.runtime.discovery.VerifiedMethodCache
+import com.ciallo.hyperbackground.hook.runtime.discovery.VerifiedMethodShape
+import com.ciallo.hyperbackground.hook.runtime.discovery.VerifiedMembers
 import org.luckypray.dexkit.DexKitBridge
 import java.lang.ref.WeakReference
 import java.lang.reflect.Field
@@ -49,6 +56,7 @@ import kotlin.math.min
 
 /** MIUIX ActionBarContainer only. Its R8-obfuscated mask painter and animation field are resolved from dex. */
 internal object DynamicActionBarHook {
+    private val liquid = ScopedLiquidSurfaces(MaterialHookDomains.top)
     private const val TAG = "HyperBackgroundTopBar"
     private const val BAR = "miuix.appcompat.internal.app.widget.ActionBarContainer"
 
@@ -70,6 +78,10 @@ internal object DynamicActionBarHook {
         var materialApplied: Boolean = false,
     )
     private val buttons = Collections.synchronizedMap(WeakHashMap<View, ButtonSurface>())
+    private val menuSurfaces = AnimatedMenuSurfaces { layer ->
+        liquid.release(layer)
+        buttons[layer]?.let { restoreButton(layer, it) }
+    }
     private val nativeMaterialModes = setOf(CARD_BACKGROUND_SOFT_GLASS, CARD_BACKGROUND_FROST)
     private val bars = Collections.synchronizedMap(WeakHashMap<ViewGroup, Unit>())
     private val main = Handler(Looper.getMainLooper())
@@ -78,14 +90,14 @@ internal object DynamicActionBarHook {
         KEY_CUSTOM_CARD_ENABLED, KEY_COMPONENT_TOP_BAR_BUTTON, KEY_CARD_BACKGROUND_MODE, KEY_DARK_CARD_BACKGROUND_MODE,
         KEY_CARD_DARK_FOLLOWS_LIGHT, KEY_LIGHT_CARD_COLOR, KEY_DARK_CARD_COLOR,
         KEY_LIGHT_FROST_COLOR, KEY_DARK_FROST_COLOR, KEY_LIGHT_CARD_BLUR, KEY_DARK_CARD_BLUR,
-        KEY_LIGHT_SOFT_GLASS, KEY_DARK_SOFT_GLASS, KEY_APP_SCOPE_DISABLED, KEY_APP_COMPONENT_DISABLED,
+        KEY_LIGHT_SOFT_GLASS, KEY_DARK_SOFT_GLASS, KEY_LIGHT_LIQUID, KEY_DARK_LIQUID, KEY_APP_SCOPE_DISABLED, KEY_APP_COMPONENT_DISABLED,
     )
     private var materialListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
     private val callbacks = Any()
     private var installedGeneration: Long? = null
     private var floatingStateField: Field? = null
 
-    private fun bindMaterialListener(prefs: SharedPreferences, token: Long) {
+    private fun bindMaterialListener(prefs: SharedPreferences, token: Long, initialPalette: DynamicMaterialPalette?) {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { source, key ->
             if (domain.isCurrent(token) && (key == null || key in materialKeys)) {
                 postCurrent(token) {
@@ -99,7 +111,7 @@ internal object DynamicActionBarHook {
         }
         materialListener = listener
         prefs.registerOnSharedPreferenceChangeListener(listener)
-        palette = DynamicMaterialPalette.read(prefs)
+        palette = initialPalette ?: DynamicMaterialPalette.read(prefs)
     }
 
     private fun postCurrent(token: Long, action: () -> Unit) {
@@ -108,7 +120,6 @@ internal object DynamicActionBarHook {
 
     private lateinit var module: XposedModule
     private var maskAlpha: Field? = null
-    private var isSplit: Field? = null
     private var setType: Method? = null
     private var setMode: Method? = null
     private var setViewMode: Method? = null
@@ -118,13 +129,12 @@ internal object DynamicActionBarHook {
     private var setButtonFloating: Method? = null
     private var scope: SharedPreferences? = null
 
-    fun install(value: XposedModule, loader: ClassLoader) {
+    fun install(value: XposedModule, loader: ClassLoader, initialPalette: DynamicMaterialPalette? = null) {
         val type = runCatching { loader.loadClass(BAR) }.getOrNull() ?: return
         val token = domain.generation
         if (!domain.isCurrent(token) || installedGeneration == token) return
         installedGeneration = token
         module = value
-        isSplit = runCatching { type.getDeclaredField("mIsSplit").apply { isAccessible = true } }.getOrNull()
         setType = View::class.java.getMethod("setMiBackgroundBlurType", Int::class.javaPrimitiveType)
         setMode = View::class.java.getMethod("setMiBackgroundBlurMode", Int::class.javaPrimitiveType)
         setViewMode = View::class.java.getMethod("setMiViewBlurMode", Int::class.javaPrimitiveType)
@@ -132,30 +142,35 @@ internal object DynamicActionBarHook {
         getPrimary = type.getMethod("getPrimaryBackground")
         setPrimary = type.getMethod("setPrimaryBackground", Drawable::class.java)
         scope = HookRuntime.remotePreferences(SETTINGS_APPEARANCE_PREFERENCES)
-        scope?.let { bindMaterialListener(it, token) }
-        floatingStateField = generateSequence<Class<*>>(type) { it.superclass }
-            .mapNotNull { cls -> runCatching { cls.getDeclaredField("mActionButtonFloatingState") }.getOrNull() }
-            .firstOrNull { it.type == Int::class.javaPrimitiveType }?.apply { isAccessible = true }
-        setButtonFloating = runCatching {
-            type.getMethod("setActionButtonFloatingState", Int::class.javaPrimitiveType)
-        }.getOrNull()
-
-        // 「顶栏按钮背景常驻」与顶栏遮罩是两条互不依赖的通道：即使遮罩反混淆失败（非 MIUIX
-        // 布局 / 结构变化），按钮浮动这一条也必须照常生效，所以先装它，再装遮罩相关的 hook。
-        hookButtonFloating()
-        // onFinishInflate / onLayout 同时服务两个功能：遮罩层尺寸跟随 + 按钮浮动状态钉住。
+        scope?.let { bindMaterialListener(it, token, initialPalette) }
+        VerifiedMethodCache.resolve("top-button-state-v1", type, loader,
+            VerifiedMethodShape(type, Void.TYPE, arrayOf(Int::class.javaPrimitiveType!!),
+                Int::class.javaPrimitiveType), { domain.isCurrent(token) },
+            { discoverButtonState(type, loader) }) { members ->
+                floatingStateField = members.field
+                setButtonFloating = members.method
+                hookButtonFloating()
+                attachExisting(type)
+            }
         hookLifecycle(type)
 
         // Scan only the class we will hook. Both the painter and the alpha field are discovered
         // through framework calls; do not rely on JADX's R8-renamed method/field identifiers.
-        val painter = runCatching { discoverMask(type, loader) }
-            .onFailure { module.log(Log.WARN, TAG, "Action bar mask discovery failed", it) }
-            .getOrNull()
-        if (painter == null || maskAlpha == null) {
-            module.log(Log.WARN, TAG, "Action bar mask is ambiguous; leaving native bar intact")
+        VerifiedMethodCache.resolve(when (HookRuntime.targetPackage) {
+            BackgroundContract.PACKAGE_SECURITY_CENTER -> "top-mask-security-v2"
+            com.ciallo.hyperbackground.hook.targets.phone.SimTileMaterials.PACKAGE -> "top-mask-phone-v2"
+            else -> "top-mask-v1"
+        }, type, loader,
+            VerifiedMethodShape(type, Void.TYPE, arrayOf(Canvas::class.java), Float::class.javaPrimitiveType),
+            { domain.isCurrent(token) }, { discoverMask(type, loader) }) { members ->
+            maskAlpha = members.field
+            installPainter(type, token, members.method)
             attachExisting(type)
-            return
         }
+        if (maskAlpha == null) attachExisting(type) // existing button-only hosts, native mask until verified
+    }
+
+    private fun installPainter(type: Class<*>, token: Long, painter: Method) {
 
         val painterIsOnDraw = painter.name == "onDraw" && painter.parameterTypes.contentEquals(arrayOf(Canvas::class.java))
         type.getDeclaredMethod("onDraw", Canvas::class.java).apply { isAccessible = true }.let { method ->
@@ -171,7 +186,7 @@ internal object DynamicActionBarHook {
                     bar?.takeIf { owned.containsKey(it) }?.let(::update)
                     // Some MIUIX builds inline the mask painter into onDraw. Keep the rest of
                     // their drawing intact and suppress only the mask's animated alpha here.
-                    if (painterIsOnDraw && bar != null && enabled() && owned.containsKey(bar)) {
+                    if (painterIsOnDraw && bar != null && enabled() && !com.ciallo.hyperbackground.hook.materials.dialog.SheetMaterialOwner.owns(bar) && owned.containsKey(bar)) {
                         val alpha = maskAlpha!!
                         val original = alpha.getFloat(bar)
                         try {
@@ -189,10 +204,9 @@ internal object DynamicActionBarHook {
             domain.hook(module, painter).setExceptionMode(ExceptionMode.PROTECTIVE)
                 .setId("dynamic-topbar:mask").intercept { chain ->
                     val bar = chain.thisObject as? ViewGroup
-                    if (bar != null && enabled() && owned.containsKey(bar)) null else chain.proceed()
+                    if (bar != null && enabled() && !com.ciallo.hyperbackground.hook.materials.dialog.SheetMaterialOwner.owns(bar) && owned.containsKey(bar)) null else chain.proceed()
                 }
         }
-        attachExisting(type)
     }
 
     private fun attachExisting(type: Class<*>) {
@@ -304,7 +318,10 @@ internal object DynamicActionBarHook {
 
     private fun attachBar(bar: ViewGroup) {
         bars[bar] = Unit
-        if (maskAlpha != null && runCatching { isSplit?.getBoolean(bar) }.getOrNull() != true) {
+        val split = runCatching {
+            bar.resources.getResourceEntryName(bar.id) == "split_action_bar"
+        }.getOrDefault(false)
+        if (maskAlpha != null && !split) {
             ensure(bar)
             bar.invalidate()
         }
@@ -316,6 +333,8 @@ internal object DynamicActionBarHook {
         materialListener?.let { listener -> runCatching { scope?.unregisterOnSharedPreferenceChangeListener(listener) } }
         materialListener = null
         main.removeCallbacksAndMessages(callbacks)
+        menuSurfaces.clear()
+        liquid.clear()
         val rebound = HashSet<ViewGroup>()
         synchronized(buttons) { buttons.map { it.key to it.value } }.forEach { (view, surface) ->
             if (surface.materialApplied && surface.mode in nativeMaterialModes) {
@@ -353,22 +372,52 @@ internal object DynamicActionBarHook {
         floatingStateField = null
         scope = null
         palette = DynamicMaterialPalette()
+        floatingStateField = null
+        setButtonFloating = null
         installedGeneration = null
     }
 
-    private fun discoverMask(type: Class<*>, loader: ClassLoader): Method? {
+    /**
+     * MIUIX integer floating-state setter sends the derived Boolean to both menu
+     * hosts. The stored Int it writes is the exact value needed for restoration.
+     */
+    private fun discoverButtonState(type: Class<*>, loader: ClassLoader): VerifiedMembers? {
+        System.loadLibrary("dexkit")
+        DexKitBridge.create(loader, false).use { bridge ->
+            val owner = bridge.getClassData(type) ?: return null
+            val setter = owner.methods.singleOrNull { method ->
+                method.returnTypeName == "void" && method.paramTypeNames == listOf("int") &&
+                    method.invokes.any { it.name == "getVisibility" && it.returnTypeName == "int" } &&
+                    method.invokes.filter { it.name == "updateActionButtonFloatingState" &&
+                        it.paramTypeNames == listOf("boolean") }.map { it.className }.distinct().size == 2
+            } ?: return null
+            val field = setter.usingFields.map { it.field }.distinctBy { it.descriptor }.singleOrNull {
+                it.className == type.name && it.typeName == "int" &&
+                    it.writers.any { writer -> writer.descriptor == setter.descriptor }
+            } ?: return null
+            return VerifiedMembers(setter.getMethodInstance(loader), field.getFieldInstance(loader))
+        }
+    }
+    private fun discoverMask(type: Class<*>, loader: ClassLoader): VerifiedMembers? {
         System.loadLibrary("dexkit")
         DexKitBridge.create(loader, false).use { bridge ->
             val data = bridge.getClassData(type) ?: return null
             val painters = data.methods.filter { method ->
                 method.returnTypeName == "void" && method.paramTypeNames == listOf("android.graphics.Canvas") &&
                     method.invokes.any { it.className == "android.graphics.Canvas" && it.name == "drawPath" } &&
-                    method.invokes.any { it.className == BAR && it.name == "getCollapsedHeight" }
+                    (method.invokes.any { it.className == type.name && it.name == "getCollapsedHeight" } ||
+                        // TeleService and SecurityCenter use getHeight + maskExtraHeight,
+                        // not getCollapsedHeight. Do not match arbitrary Canvas painters.
+                        (HookRuntime.targetPackage == com.ciallo.hyperbackground.hook.targets.phone.SimTileMaterials.PACKAGE ||
+                            HookRuntime.targetPackage == BackgroundContract.PACKAGE_SECURITY_CENTER) &&
+                        method.invokes.any { it.className == "android.graphics.LinearGradient" && it.name == "<init>" } &&
+                        method.invokes.any { it.className == "android.graphics.Paint" && it.name == "setAlpha" } &&
+                        method.invokes.any { it.className == "android.graphics.Path" && it.name == "addRect" })
             }
             if (painters.size != 1) return null
             val painter = painters.single()
             val fields = painter.usingFields.map { it.field }.filter { field ->
-                field.className == BAR && field.typeName == "float" &&
+                field.className == type.name && field.typeName == "float" &&
                     field.writers.any { writer ->
                         writer.invokes.any {
                             it.className == "android.animation.ValueAnimator" && it.name == "getAnimatedValue"
@@ -376,8 +425,7 @@ internal object DynamicActionBarHook {
                     }
             }.distinctBy { it.descriptor }
             if (fields.size != 1) return null
-            maskAlpha = fields.single().getFieldInstance(loader).apply { isAccessible = true }
-            return painter.getMethodInstance(loader).apply { isAccessible = true }
+            return VerifiedMembers(painter.getMethodInstance(loader), fields.single().getFieldInstance(loader))
         }
     }
 
@@ -407,6 +455,8 @@ internal object DynamicActionBarHook {
         val config = palette.forContext(bar.context)
         val active = config.enabledFor(HookRuntime.targetPackage, ComponentKeys.TOP_BAR_BUTTON)
         fun visit(view: View) {
+            if (view is android.widget.LinearLayout &&
+                menuSurfaces.sync(view, active, config, module) { applyButton(it, config, true) }) return
             if (view !== bar && isTopBarButton(view)) {
                 applyButton(view, config, active)
                 return
@@ -417,11 +467,17 @@ internal object DynamicActionBarHook {
     }
 
     private fun isTopBarButton(view: View): Boolean {
-        val name = view.javaClass.name
-        if (name == "miuix.appcompat.internal.view.menu.action.EndActionMenuItemView") return true
         // MIUIX draws floating backgrounds on the icon ImageViews in the action bar's
         // HomeView / ActionBarView / ActionBarContextView, but not on unrelated nested icons.
-        return view is android.widget.ImageView && (view.parent as? View)?.javaClass?.name in setOf(
+        if (view !is android.widget.ImageView) return false
+        // ActionBarViewFactory wraps the title's Up image in a FrameLayout with R.id.up;
+        // FloatingEffectHelper is invoked on getChildAt(0), not the wrapper.
+        val wrapper = view.parent as? android.widget.FrameLayout
+        if (wrapper != null && wrapper.javaClass == android.widget.FrameLayout::class.java &&
+            wrapper.childCount == 1 && wrapper.getChildAt(0) === view &&
+            runCatching { wrapper.resources.getResourceEntryName(wrapper.id) == "up" }.getOrDefault(false) &&
+            wrapper.parent?.javaClass?.name == "miuix.appcompat.internal.app.widget.ActionBarView") return true
+        return (view.parent as? View)?.javaClass?.name in setOf(
             "miuix.appcompat.internal.app.widget.ActionBarView\$HomeView",
             "miuix.appcompat.internal.app.widget.ActionBarView",
             "miuix.appcompat.internal.app.widget.ActionBarContextView",
@@ -430,6 +486,12 @@ internal object DynamicActionBarHook {
 
     private fun applyButton(view: View, config: DynamicMaterialPalette, active: Boolean) {
         val previous = buttons[view]
+        if (active && config.mode == CARD_BACKGROUND_LIQUID) {
+            previous?.let { restoreButton(view, it) }
+            liquid.apply(view, config, allowHostOverlay = menuSurfaces.isOwnedLayer(view) || isTopBarButton(view))
+            return
+        }
+        liquid.release(view)
         val current = view.background
         if (!active || current == null) {
             if (previous != null) restoreButton(view, previous)
@@ -516,7 +578,7 @@ internal object DynamicActionBarHook {
         // MIUIX split bars measure their height from the tallest child. Never attach
         // this overlay to a known split bar; on builds without mIsSplit, use a
         // zero-size measured child and size it to the real bar in onLayout instead.
-        val size = if (isSplit != null) ViewGroup.LayoutParams.MATCH_PARENT else 0
+        val size = 0
         bar.addView(child, 0, ViewGroup.LayoutParams(size, size))
         return State(child).also {
             // Only our private child retains this state. A map value retaining its parent via
@@ -528,7 +590,7 @@ internal object DynamicActionBarHook {
 
     private fun update(bar: ViewGroup) {
         val state = ensure(bar)
-        if (!enabled()) {
+        if (!enabled() || com.ciallo.hyperbackground.hook.materials.dialog.SheetMaterialOwner.owns(bar)) {
             if (state.cleared) {
                 if (getPrimary?.invoke(bar) == null) setPrimary?.invoke(bar, state.original)
                 state.cleared = false

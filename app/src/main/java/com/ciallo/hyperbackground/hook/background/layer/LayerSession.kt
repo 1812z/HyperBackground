@@ -51,7 +51,14 @@ internal class LayerSession(val media: BackgroundMediaView) {
             clearedViews.add(view)
             originalBackgrounds.add(view.background)
         }
-        if (view.background != null) view.background = null
+        if (view.background != null) {
+            if(view.context.packageName=="com.duokan.phone.remotecontroller") {
+                val start=view.paddingStart;val end=view.paddingEnd;val top=view.paddingTop;val bottom=view.paddingBottom
+                view.background=null
+                if(view.paddingStart!=start || view.paddingEnd!=end || view.paddingTop!=top || view.paddingBottom!=bottom)
+                    view.setPaddingRelative(start,top,end,bottom)
+            } else view.background=null
+        }
     }
 
     fun attach(activity: Activity, root: ViewGroup, home: Boolean, transparentTopBar: Boolean) {
@@ -67,6 +74,8 @@ internal class LayerSession(val media: BackgroundMediaView) {
         val root = observedRoot
         if (home || root == null) return
         if (activity.packageName == BackgroundContract.PACKAGE_SETTINGS ||
+            activity.packageName == BackgroundContract.PACKAGE_CALENDAR ||
+            com.ciallo.hyperbackground.hook.targets.remote.RemotePanelMaterials.isPanelActivity(activity) ||
             !layoutCleanupAllowedFor(activity.packageName)) {
             removeLayoutRescan()
             return
@@ -126,7 +135,13 @@ internal class LayerSession(val media: BackgroundMediaView) {
         originalImages.clear()
         for (i in clearedViews.indices) {
             try {
-                clearedViews[i].background = originalBackgrounds[i]
+                val view=clearedViews[i]
+                if(view.context.packageName=="com.duokan.phone.remotecontroller"){
+                    val start=view.paddingStart;val end=view.paddingEnd;val top=view.paddingTop;val bottom=view.paddingBottom
+                    view.background=originalBackgrounds[i]
+                    if(view.paddingStart!=start || view.paddingEnd!=end || view.paddingTop!=top || view.paddingBottom!=bottom)
+                        view.setPaddingRelative(start,top,end,bottom)
+                }else view.background=originalBackgrounds[i]
             } catch (_: Throwable) {
             }
         }
@@ -210,6 +225,12 @@ internal class LayerSession(val media: BackgroundMediaView) {
     }
 
     private fun clearPageSurfaces(activity: Activity, view: View?, root: View, depth: Int) {
+        if (com.ciallo.hyperbackground.hook.targets.securitycenter.home.SecurityHome.matches(activity)) {
+            if (depth == 0 && root is ViewGroup)
+                com.ciallo.hyperbackground.hook.targets.securitycenter.home.SecurityHome.clearBackdrop(root, ::clear)
+            return
+        }
+
         if (view == null || view === media ||
             view.getAdditionalInstanceField(DialpadBackdropView.OWNED_VIEW_FIELD) == true ||
             activity.packageName == BackgroundContract.PACKAGE_PHONE && isTransientPopup(view)) return

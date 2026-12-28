@@ -12,11 +12,12 @@ object BackgroundContract {
     const val PACKAGE_MI_SETTINGS = "com.xiaomi.misettings"
     const val PACKAGE_CONTACTS = "com.android.contacts"
     const val PACKAGE_MMS = "com.android.mms"
+    const val PACKAGE_CALENDAR = "com.android.calendar"
 
     private val SUPPORTED_PACKAGES = arrayOf(
         PACKAGE_SETTINGS, PACKAGE_MILINK, PACKAGE_PHONE, PACKAGE_ACCOUNT,
         PACKAGE_THEME_MANAGER, PACKAGE_HOME, PACKAGE_SECURITY_CENTER,
-        PACKAGE_POWER_KEEPER, PACKAGE_MI_SETTINGS, PACKAGE_CONTACTS, PACKAGE_MMS,
+        PACKAGE_POWER_KEEPER, PACKAGE_MI_SETTINGS, PACKAGE_CONTACTS, PACKAGE_MMS, PACKAGE_CALENDAR,
     )
 
     const val HOME = "home"
@@ -26,6 +27,8 @@ object BackgroundContract {
     const val CONTACTS = "contacts"
     // 短信主页（com.android.mms）：会话列表、验证码/推广等分类列表、短信内部设置页共用此通道。
     const val MMS = "mms"
+    // Reuse the pre-existing per-package slot, including pinned random files and image parameters.
+    const val CALENDAR = "app_$PACKAGE_CALENDAR"
     // 短信聊天页：会话详情与新建短信页独立通道。
     const val MMS_CHAT = "mms_chat"
     // 拨号盘独立背景通道：与 contacts 同构的一条媒体通道，但只注入到拨号盘键盘容器（DialpadLayout）内，
@@ -134,6 +137,8 @@ object BackgroundContract {
     const val RANDOM_BG_MODE_BOOT = 1
     const val RANDOM_BG_MODE_BOTH = 2
     const val RANDOM_BG_MODE_PAGE = 3
+    const val UI_RANDOM_BG_PAGE_INTERVAL_MINUTES = "ui_random_bg_page_interval_minutes"
+    internal const val UI_RANDOM_BG_PAGE_LAST_ATTEMPT = "ui_random_bg_page_last_attempt"
     // A private, mirrored capability token authenticates page-refresh broadcasts sent by
     // hooked app processes. The receiver remains exported because those processes use
     // different UIDs, but requests without the token are ignored.
@@ -180,6 +185,15 @@ object BackgroundContract {
     const val GENERATION = "shared_random_generation"
     val sharedSlots = listOf("rotation_a", "rotation_b")
     private val validApp = Regex("app_[a-zA-Z0-9_]+(?:[.][a-zA-Z0-9_]+)+")
+    /** Existing built-in channels retain their media; other scoped apps use their package-specific slot. */
+    fun settingsSlotForApp(pkg: String) = when (pkg) {
+        PACKAGE_SETTINGS -> HOME
+        PACKAGE_CONTACTS -> CONTACTS
+        PACKAGE_MMS -> MMS
+        PACKAGE_CALENDAR -> CALENDAR
+        else -> appSlot(pkg)
+    }
+
     fun appSlot(pkg: String) = "app_$pkg"
     fun isAppSlot(slot: String) = slot.length <= 220 && validApp.matches(slot)
 
@@ -199,29 +213,15 @@ object BackgroundContract {
     const val AUTO_UPDATE = "auto_update"
 
     internal fun query(prefs: android.content.SharedPreferences, packageName: String, requested: String): Source {
-        val app = appSlot(packageName)
         val unified = prefs.getBoolean(UNIFIED, false)
-        val randomOn = prefs.getBoolean(UI_RANDOM_BG_ENABLED, false)
-        val randomSlots = if (randomOn) prefs.getStringSet(UI_RANDOM_BG_SLOTS, emptySet()).orEmpty() else emptySet()
-        val shared = prefs.getString(GENERATION, null)?.takeIf { it in sharedSlots }
-        val participants = if (shared != null) prefs.getStringSet(PARTICIPANTS, emptySet()).orEmpty() else emptySet()
-        fun randomFileFor(slot: String): String = if (shared != null && slot in participants) shared else slot
-        // A scoped random background does not require a manually imported image in that slot.
-        val slot = when {
-            requested == CONTACTS_DIALPAD -> requested
-            unified -> GLOBAL
-            requested == GLOBAL && isAppSlot(app) && (prefs.getLong(SIZE_PREFIX + app, -1L) >= 0L ||
-                (app in randomSlots && prefs.getLong(RANDOM_SIZE_PREFIX + randomFileFor(app), -1L) >= 0L)) -> app
-            else -> requested
-        }
-        val randomSlot = randomFileFor(slot)
-        val randomSize = prefs.getLong(RANDOM_SIZE_PREFIX + randomSlot, -1L)
-        val useRandom = randomOn && randomSlots.contains(slot) && randomSize >= 0L
-        val media = if (useRandom) randomSlot else slot
+        val choice = BackgroundSources.resolve(prefs, BackgroundSources.requestSlot(packageName, requested))
+        val slot = choice.owner
+        val useRandom = choice.mode == BackgroundSourceMode.RANDOM
+        val media = if (useRandom) BackgroundSources.randomMedia(prefs, slot) else slot
         val mimePrefix = if (useRandom) RANDOM_MIME_PREFIX else MIME_PREFIX
         val sizePrefix = if (useRandom) RANDOM_SIZE_PREFIX else SIZE_PREFIX
         val modifiedPrefix = if (useRandom) RANDOM_MODIFIED_PREFIX else MODIFIED_PREFIX
-        val size = prefs.getLong(sizePrefix + media, -1L)
+        val size = if (choice.mode == BackgroundSourceMode.DEFAULT) -1L else prefs.getLong(sizePrefix + media, -1L)
         val modified = prefs.getLong(modifiedPrefix + media, -1L)
         // 横纵向定位焦点、缩放大小按通道分别读取，避免拨号盘与设置主页互相污染。
         // 其它通道保持当前使用的中性 50/50/100 参数。
@@ -294,6 +294,7 @@ object BackgroundContract {
         val brightness: Int = brightness.coerceIn(BRIGHTNESS_MIN, BRIGHTNESS_MAX)
 
         fun isVideo(): Boolean = mime.startsWith("video/")
+        fun imageCacheKey(): String = "remote:$slot:$random:$mime:$size:$modified"
 
         fun cacheKey(): String {
             return "$slot:$random:$mime:$size:$modified:$opacity:" +

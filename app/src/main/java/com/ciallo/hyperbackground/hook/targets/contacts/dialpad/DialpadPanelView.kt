@@ -51,7 +51,7 @@ internal abstract class DialpadPanelView(context: Context) : FrameLayout(context
     }
 
     /** Restricts both modes to the opaque body inside the native background's shadow padding. */
-    internal fun followPanelBounds(left: Float, top: Float, right: Float, bottom: Float) {
+    internal open fun followPanelBounds(left: Float, top: Float, right: Float, bottom: Float) {
         if (usePanelBounds && panelBounds.left == left && panelBounds.top == top &&
             panelBounds.right == right && panelBounds.bottom == bottom) return
         panelBounds.set(left, top, right, bottom)

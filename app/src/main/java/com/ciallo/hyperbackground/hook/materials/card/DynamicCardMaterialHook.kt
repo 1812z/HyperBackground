@@ -114,6 +114,7 @@ internal object DynamicCardMaterialHook {
         discoveredDecorations = 0
         listOf<() -> Unit>(
             DynamicPopupMaterialHook::clearForDisable,
+            com.ciallo.hyperbackground.hook.materials.bar.FloatingNavMaterial::clear,
             DynamicFloatingBarHook::clearForDisable,
             DynamicSearchMaterialHook::clearForDisable,
         ).forEach { cleanup -> runCatching(cleanup) }
@@ -128,6 +129,7 @@ internal object DynamicCardMaterialHook {
         // MIUIX menus and list popups use their own rounded containers, not PopupWindow backgrounds.
         runCatching { DynamicPopupMaterialHook.install(module, classLoader, prefs) }
             .onFailure { module.log(Log.WARN, TAG, "Dynamic popup material hook unavailable", it) }
+        runCatching { com.ciallo.hyperbackground.hook.materials.bar.FloatingNavMaterial.install(classLoader) }
         runCatching { DynamicFloatingBarHook.install(module, classLoader, prefs) }
             .onFailure { module.log(Log.WARN, TAG, "Dynamic floating bar hook unavailable", it) }
         runCatching { DynamicSearchMaterialHook.install(module, classLoader, prefs) }
@@ -149,6 +151,7 @@ internal object DynamicCardMaterialHook {
             if (!view.isAttachedToWindow) continue
             runCatching { DynamicCardBackgroundHook.onViewLaidOut(view) }
             runCatching { DynamicSearchMaterialHook.applyExistingOwner(view) }
+            runCatching { com.ciallo.hyperbackground.hook.materials.bar.FloatingNavMaterial.bind(view) }
             runCatching { DynamicFloatingBarHook.applyExistingOwner(view) }
             if (view is ViewGroup) {
                 if (view.javaClass.name.contains("RecyclerView")) view.invalidate()

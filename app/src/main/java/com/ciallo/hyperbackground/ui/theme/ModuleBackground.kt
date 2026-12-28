@@ -15,6 +15,7 @@ import com.ciallo.hyperbackground.background.media.BackgroundImageLoader
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import com.ciallo.hyperbackground.ui.MainActivity
+import kotlinx.coroutines.CompletableDeferred
 
 @Composable
 internal fun MainActivity.ModuleBackground(revision: Int) {
@@ -32,10 +33,17 @@ internal fun MainActivity.ModuleBackground(revision: Int) {
             value = cached
             return@produceState
         }
+        val completed = CompletableDeferred<android.graphics.drawable.Drawable?>()
         val task = BackgroundImageLoader.load(resources, identity, source = {
             ImageDecoder.createSource(file)
-        }) { result -> value = result.getOrNull() }
-        awaitDispose { task.cancel(true) }
+        }) { result -> completed.complete(result.getOrNull()) }
+        try {
+            // Only the current producer can publish a decoded drawable. Old workers do not
+            // assign to Compose state even if a generation changes during their decode.
+            value = completed.await()
+        } finally {
+            task.cancel(true)
+        }
     }
     AndroidView(
         modifier = Modifier.fillMaxSize(),

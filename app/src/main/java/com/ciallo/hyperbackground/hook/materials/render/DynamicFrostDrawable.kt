@@ -1,6 +1,7 @@
 package com.ciallo.hyperbackground.hook.materials.render
 
 import android.content.Context
+import com.ciallo.hyperbackground.appearance.CardCornerSettings
 import android.graphics.Canvas
 import android.graphics.ColorFilter
 import android.graphics.Outline
@@ -32,10 +33,16 @@ internal class DynamicFrostDrawable(
     private val nodes = ArrayList<FrostNode>()
     private var host: WeakReference<View>? = null
     private var cursor = 0
+    private var shapeCursor = 0
+    private var density = 1f
+    private val cardShape = NativeCardShape()
+    var cardCorners = CardCornerSettings()
+    fun bindDecoration(owner: Any) { if (cardCorners.enabled) cardShape.bind(owner) }
     private var blurRadius = 0
     private var failed = false
 
     fun configure(color: Int, radiusDp: Int, density: Float) {
+        this.density = density
         tint.color = color
         // The target's MiuiBlurUtils accepts a physical radius in the range 0..400.
         blurRadius = (radiusDp.coerceIn(0, 80) * density).roundToInt().coerceIn(0, 400)
@@ -49,7 +56,7 @@ internal class DynamicFrostDrawable(
         view.addOnAttachStateChangeListener(this)
     }
 
-    override fun beginFrame() { cursor = 0 }
+    override fun beginFrame() { cursor = 0; shapeCursor = 0 }
 
     override fun endFrame() {
         // Clear render-thread blur state for groups that scrolled out of view.
@@ -59,11 +66,13 @@ internal class DynamicFrostDrawable(
 
     override fun drawGroup(canvas: Canvas, rect: RectF, path: Path) {
         if (rect.isEmpty) return
+        val slot = shapeCursor++
+        val resolvedPath = if (cardCorners.enabled && cardShape.read(rect, slot, path)) cardShape.applyCustomPath(rect, path, cardCorners, density) else path
         if (canvas.isHardwareAccelerated && blurRadius > 0 && !failed) {
             try {
                 val node = if (cursor < nodes.size) nodes[cursor] else FrostNode(context).also(nodes::add)
                 cursor++
-                node.draw(canvas, rect, path, blurRadius, tint.color)
+                node.draw(canvas, rect, resolvedPath, blurRadius, tint.color)
                 return
             } catch (error: Throwable) {
                 failed = true
@@ -74,7 +83,7 @@ internal class DynamicFrostDrawable(
             }
         }
         // Missing vendor APIs and software canvases retain the requested tint and native corners.
-        canvas.drawPath(path, tint)
+        canvas.drawPath(resolvedPath, tint)
     }
 
     override fun draw(canvas: Canvas) {

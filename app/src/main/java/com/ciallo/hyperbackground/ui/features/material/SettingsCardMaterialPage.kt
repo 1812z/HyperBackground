@@ -31,6 +31,7 @@ import com.ciallo.hyperbackground.appearance.SoftGlassParams
 import com.ciallo.hyperbackground.appearance.CARD_BACKGROUND_COLOR
 import com.ciallo.hyperbackground.appearance.CARD_BACKGROUND_FROST
 import com.ciallo.hyperbackground.appearance.CARD_BACKGROUND_SOFT_GLASS
+import com.ciallo.hyperbackground.appearance.CARD_BACKGROUND_LIQUID
 import com.ciallo.hyperbackground.appearance.HyperLightCompatibility
 import com.ciallo.hyperbackground.ui.MainActivity
 import com.ciallo.hyperbackground.ui.components.CardColorPreference
@@ -119,6 +120,9 @@ internal fun MaterialThemeTab(
             // follow switch off restores that page's own configuration.
             PreferenceVisibility(custom && !follows && type == CARD_BACKGROUND_SOFT_GLASS) {
                 SoftGlassSection(activity, dark, compatibility)
+            }
+            PreferenceVisibility(custom && !follows && type == CARD_BACKGROUND_LIQUID) {
+                LiquidGlassSettings(activity, dark)
             }
             PreferenceVisibility(custom && !follows && type == CARD_BACKGROUND_FROST) {
                 FrostOrColorSection(activity, dark, frosted = true)

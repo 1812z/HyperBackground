@@ -52,8 +52,7 @@ object LogoDrawableLoader {
             val attrs = match.groupValues[1]
             val data = Regex("\\bd\\s*=\\s*[\\\"']([^\\\"']+)", RegexOption.IGNORE_CASE).find(attrs)?.groupValues?.get(1) ?: return@mapNotNull null
             val path = runCatching {
-                val parser = Class.forName("android.util.PathParser")
-                parser.getMethod("createPathFromPathData", String::class.java).invoke(null, data) as Path
+                androidx.core.graphics.PathParser.createPathFromPathData(data)
             }.getOrNull() ?: return@mapNotNull null
             val fill = Regex("\\bfill\\s*=\\s*[\\\"']([^\\\"']+)", RegexOption.IGNORE_CASE).find(attrs)?.groupValues?.get(1)
             path to parseColor(fill)

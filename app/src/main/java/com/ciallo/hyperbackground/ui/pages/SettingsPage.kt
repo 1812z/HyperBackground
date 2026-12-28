@@ -112,9 +112,8 @@ internal fun SettingsPage(
 private fun LanguageCard(activity: MainActivity) {
     val manager = activity.getSystemService(LocaleManager::class.java)
     val current = manager.applicationLocales.toLanguageTags()
-    val tags = listOf("", "zh-CN", "en", "ja", "ru", "tr", "ar", "pt-BR")
-    val options = listOf(stringResource(R.string.language_system), "简体中文", "English",
-        "日本語", "Русский", "Türkçe", "العربية", "Português (Brasil)")
+    val tags = listOf("", "zh-CN", "en")
+    val options = listOf(stringResource(R.string.language_system), "简体中文", "English")
     val selected = tags.indexOfFirst { it.isNotEmpty() && current.startsWith(it.substringBefore('-')) }.coerceAtLeast(0)
     PageDropdownPreference(
         title = stringResource(R.string.language),

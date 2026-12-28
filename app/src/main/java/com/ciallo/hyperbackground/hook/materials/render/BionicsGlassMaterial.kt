@@ -295,7 +295,7 @@ internal object BionicsGlassMaterial {
      * native background - the shader owns the fill there instead of a drawable. 15/16 stay
      * cleared so Xiaomi's fixed white inner layer cannot wash the tint out.
      */
-    private fun tintedParams(source: FloatArray, config: SoftGlassParams, color: Int, external: HyperLightSnapshot?): FloatArray =
+    internal fun tintedParams(source: FloatArray, config: SoftGlassParams, color: Int, external: HyperLightSnapshot?): FloatArray =
         followedShader(source, config, external).apply {
             if (external != null) return@apply
             val tint = materialTintColor(color, config)

@@ -69,7 +69,7 @@ object SettingsAppearanceApplier {
                 return
             }
             val background = findDeviceBackground(fragment, context) ?: run {
-                Log.w(TAG, "device fragment has no mBgEffectView class=${fragment.javaClass.name}")
+                Log.w(TAG, "device fragment has no shader background view class=${fragment.javaClass.name}")
                 MyDeviceCardApplier.apply(fragment)
                 return
             }
@@ -158,9 +158,7 @@ object SettingsAppearanceApplier {
     }.getOrNull()
 
     private fun findDeviceBackground(fragment: Any, context: android.content.Context): View? {
-        runCatching {
-            getObjectField(fragment, "mBgEffectView") as? View
-        }.getOrNull()?.let { return it }
+        com.ciallo.hyperbackground.hook.targets.settings.SettingsSurfaceResolver.background(fragment)?.let { return it }
         val root = fragment.javaClass.getMethod("getView").invoke(fragment) as? View ?: return null
         val id = context.resources.getIdentifier("bgEffectView", "id", context.packageName)
         return root.findViewById(id)
@@ -230,16 +228,17 @@ object SettingsAppearanceApplier {
         return LogoDrawableLoader.load(view.context, source)
     }
 
+    fun rememberContext(context: android.content.Context) {
+        if (applicationContext == null) applicationContext = context.applicationContext
+    }
+
     fun logoResourceReplacement(context: android.content.Context, resources: Resources, resourceId: Int): Drawable? {
+        rememberContext(context)
         return logoResourceReplacementInternal(context, resources, resourceId)
     }
 
     fun logoResourceReplacement(resources: Resources, resourceId: Int): Drawable? {
-        val context = applicationContext ?: runCatching {
-            Class.forName("android.app.ActivityThread")
-                .getMethod("currentApplication")
-                .invoke(null) as? android.content.Context
-        }.getOrNull()?.also { applicationContext = it } ?: return null
+        val context = applicationContext ?: return null
         return logoResourceReplacementInternal(context, resources, resourceId)
     }
 
@@ -393,22 +392,8 @@ object SettingsAppearanceApplier {
     }
 
     private fun stopOriginalDeviceShader(fragment: Any, background: View) {
-        runCatching {
-            val controller = getObjectField(fragment, "mBgEffectController")
-            controller?.javaClass?.methods?.firstOrNull { it.name == "stop" && it.parameterCount == 0 }?.invoke(controller)
-        }
+        com.ciallo.hyperbackground.hook.targets.settings.SettingsSurfaceResolver.stopController(fragment)
         runCatching { background.setRenderEffect(null) }
-    }
-
-    private fun getObjectField(instance: Any, name: String): Any? {
-        var type: Class<*>? = instance.javaClass
-        while (type != null && type != Any::class.java) {
-            runCatching {
-                return type!!.getDeclaredField(name).apply { isAccessible = true }.get(instance)
-            }
-            type = type.superclass
-        }
-        return null
     }
 
     private fun findLogoView(context: android.content.Context, root: View): ImageView? {

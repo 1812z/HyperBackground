@@ -57,7 +57,6 @@ fun AboutPage(
     padding: androidx.compose.foundation.layout.PaddingValues = androidx.compose.foundation.layout.PaddingValues(0.dp),
     active: Boolean,
     onOpenChangelog: () -> Unit = {},
-    onOpenDonate: () -> Unit = {},
 ) {
     val listState = rememberLazyListState()
     val screenHeight = LocalConfiguration.current.screenHeightDp.dp
@@ -128,9 +127,6 @@ fun AboutPage(
                 SettingsActionWithArrow(title = stringResource(R.string.changelog), icon = MiuixIcons.Symbol.Update.imageVector, onClick = onOpenChangelog)
                 SettingsAction(title = stringResource(R.string.github), endIcon = MiuixIcons.Symbol.Link.imageVector, endIconSize = 26.dp, icon = MiuixIcons.Symbol.Info.imageVector, summary = "1812z/HyperBackground",
                     onClick = { activity.openUrl("https://github.com/1812z/HyperBackground") })
-                SettingsAction(title = stringResource(R.string.coolapk), endIcon = MiuixIcons.Symbol.Link.imageVector, endIconSize = 26.dp, icon = MiuixIcons.Symbol.Community.imageVector,
-                    onClick = { activity.openUrl("https://www.coolapk.com/u/18795532") })
-                SettingsActionWithArrow(title = stringResource(R.string.donate), icon = MiuixIcons.Symbol.Gift.imageVector, onClick = onOpenDonate)
             }
         }
         }

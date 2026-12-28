@@ -9,11 +9,11 @@ import com.ciallo.hyperbackground.background.rotation.RandomRotationRequests
 /** Stable Android component name retained for installed modules and previously loaded hooks. */
 class PageRandomReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        RandomRotationRequests.onPage(context, intent) { threadName ->
+        RandomRotationRequests.onPage(context, intent) { threadName, owner ->
             val pending = goAsync()
             Thread({
                 try {
-                    RandomBackgroundFetcher.rotate(context.applicationContext)
+                    RandomBackgroundFetcher.rotateOnPage(context.applicationContext, owner)
                 } finally {
                     pending.finish()
                 }

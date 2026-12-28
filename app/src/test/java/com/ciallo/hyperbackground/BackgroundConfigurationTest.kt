@@ -33,8 +33,8 @@ class BackgroundConfigurationTest {
         assertEquals(1, BackgroundModes.readFont(config, music))
         assertEquals(2, BackgroundModes.readFont(config, weather))
         assertEquals(2, BackgroundModes.readTheme(config, c.PACKAGE_CONTACTS))
-        assertEquals(1, BackgroundModes.readTheme(config, music, unified = true))
-        assertEquals(2, BackgroundModes.readFont(config, music, unified = true))
+        assertEquals(0, BackgroundModes.readTheme(config, music, unified = true))
+        assertEquals(1, BackgroundModes.readFont(config, music, unified = true))
     }
 
     @Test fun onePublishedGenerationIsSharedWithoutReplacingPinnedOrManualMedia() {
@@ -61,6 +61,43 @@ class BackgroundConfigurationTest {
         assertEquals(c.CONTACTS_DIALPAD, c.query(prefs(values + (c.UNIFIED to true)), c.PACKAGE_CONTACTS, c.CONTACTS_DIALPAD).slot)
     }
 
+    @Test fun calendarKeepsOldAppMediaAndFallsBackToGlobalWithoutAnOverride() {
+        assertTrue(c.isSupportedPackage(c.PACKAGE_CALENDAR))
+        assertEquals(c.appSlot(c.PACKAGE_CALENDAR), c.CALENDAR)
+        assertEquals("background_app_com.android.calendar.bin", c.remoteMediaName(c.CALENDAR))
+        val global = mapOf<String, Any>(c.SIZE_PREFIX + c.GLOBAL to 19L, c.FONT_MODE to 1, c.SETTINGS_THEME_MODE to 2)
+        fun source(values: Map<String, Any>) = c.query(prefs(values), c.PACKAGE_CALENDAR, c.CALENDAR)
+        val inherited = source(global)
+        assertEquals(c.GLOBAL, inherited.slot)
+        assertEquals(19L, inherited.size)
+        assertEquals(1, inherited.fontMode)
+        assertEquals(2, inherited.settingsThemeMode)
+        val override = global + mapOf<String, Any>(c.SIZE_PREFIX + c.CALENDAR to 23L,
+            c.OPACITY_PREFIX + c.CALENDAR to 87, BackgroundModes.themeKey(c.PACKAGE_CALENDAR) to 0)
+        val scoped = source(override)
+        assertEquals(c.CALENDAR, scoped.slot)
+        assertEquals(23L, scoped.size)
+        assertEquals(87, scoped.opacity)
+        assertEquals(0, scoped.settingsThemeMode)
+        assertEquals(c.GLOBAL, source(override + (c.UNIFIED to true)).slot)
+    }
+
+    @Test fun calendarSharesRotationWithoutDuplicatingFilesAndHonorsPinnedSnapshot() {
+        val batch = c.sharedSlots.last()
+        val active = mapOf(c.UI_RANDOM_BG_ENABLED to true, c.GENERATION to batch,
+            c.UI_RANDOM_BG_SLOTS to setOf(c.CALENDAR, c.CONTACTS),
+            c.PARTICIPANTS to setOf(c.CALENDAR, c.CONTACTS), c.RANDOM_SIZE_PREFIX + batch to 123L)
+        val src = c.query(prefs(active), c.PACKAGE_CALENDAR, c.CALENDAR)
+        assertTrue(src.random)
+        assertEquals(c.query(prefs(active), c.PACKAGE_CONTACTS, c.CONTACTS).slot, src.slot)
+        assertEquals(batch, src.slot)
+        val pinned = active + mapOf(c.UI_RANDOM_BG_PINNED to setOf(c.CALENDAR),
+            c.PARTICIPANTS to setOf(c.CONTACTS), c.RANDOM_SIZE_PREFIX + c.CALENDAR to 91L)
+        val snapshot = c.query(prefs(pinned), c.PACKAGE_CALENDAR, c.CALENDAR)
+        assertEquals(91L, snapshot.size)
+        assertEquals("background_app_com.android.calendar.random.bin", c.remoteMediaName(snapshot.slot, snapshot.random))
+    }
+
     @Test fun legacyMigrationPreservesExistingValuesAndNamespacesProfile() {
         val missing = missingLegacyPreferences(setOf("enabled", "profile_model"),
             mapOf("enabled" to true, "image_version" to 82L),
@@ -85,3 +122,4 @@ class BackgroundConfigurationTest {
         assertFalse(imported.cardDarkFollowsLight)
     }
 }
+

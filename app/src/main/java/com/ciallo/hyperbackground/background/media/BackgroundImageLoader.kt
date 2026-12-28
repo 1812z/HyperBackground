@@ -33,6 +33,30 @@ internal object BackgroundImageLoader {
     fun cached(resources: Resources, mediaKey: String, zoom: Int = 100): Drawable? =
         bitmaps.get(key(resources, mediaKey, zoom))?.let { BitmapDrawable(resources, it) }
 
+    fun prefetch(action: () -> Unit) {
+        executor.submit { runCatching { action() } }
+    }
+
+    /** Same cache and lock as demand loading: one decode of the selected static key. */
+    fun warmStatic(resources: Resources, mediaKey: String, zoom: Int,
+                   source: () -> ImageDecoder.Source, stillCurrent: () -> Boolean): Boolean {
+        val lock = decodeLocks[key(resources, mediaKey, zoom).hashCode() and 15]
+        return synchronized(lock) {
+            if (!stillCurrent()) return@synchronized false
+            if (cached(resources, mediaKey, zoom) != null) return@synchronized true
+            val drawable = decode(resources, zoom, source)
+            if (drawable !is BitmapDrawable || !stillCurrent()) return@synchronized false
+            bitmaps.put(key(resources, mediaKey, zoom), drawable.bitmap)
+            true
+        }
+    }
+
+    private fun decode(resources: Resources, zoom: Int, source: () -> ImageDecoder.Source): Drawable =
+        ImageDecoder.decodeDrawable(source()) { decoder, info, _ ->
+            val (width, height) = backgroundDecodeSize(info.size.width, info.size.height, maxEdge(resources, zoom))
+            decoder.setTargetSize(width, height)
+        }
+
     fun load(
         resources: Resources,
         mediaKey: String,
@@ -44,10 +68,7 @@ internal object BackgroundImageLoader {
         val result = synchronized(lock) {
             if (Thread.currentThread().isInterrupted) return@submit
             runCatching {
-                cached(resources, mediaKey, zoom) ?: ImageDecoder.decodeDrawable(source()) { decoder, info, _ ->
-                    val (width, height) = backgroundDecodeSize(info.size.width, info.size.height, maxEdge(resources, zoom))
-                    decoder.setTargetSize(width, height)
-                }.also { drawable ->
+                cached(resources, mediaKey, zoom) ?: decode(resources, zoom, source).also { drawable ->
                     // AnimatedImageDrawable carries playback/callback state and must stay view-local.
                     if (drawable is BitmapDrawable) bitmaps.put(key(resources, mediaKey, zoom), drawable.bitmap)
                 }

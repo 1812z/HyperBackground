@@ -7,6 +7,7 @@ import com.ciallo.hyperbackground.appearance.toDeviceProfileSettings
 import com.ciallo.hyperbackground.hook.targets.settings.appearance.SettingsAppearanceApplier
 import com.ciallo.hyperbackground.hook.targets.settings.appearance.SettingsAppearanceSources
 
+import com.ciallo.hyperbackground.hook.targets.settings.SettingsSurfaceResolver
 import android.content.SharedPreferences
 import android.app.Activity
 import android.content.Context
@@ -161,8 +162,7 @@ internal class SettingsDeviceHooks(private val module: XposedModule) {
             })
         }.onFailure { error -> module.log(Log.WARN, TAG, "Could not hook Settings home appearance", error) }
 
-        runCatching {
-            val settingsFragment = classLoader.loadClass("com.android.settings.SettingsFragment")
+        SettingsSurfaceResolver.home(classLoader) { settingsFragment ->
             settingsFragment.declaredMethods.firstOrNull {
                 it.name == "onViewCreated" && it.parameterCount == 2
             }?.let { method ->
@@ -178,18 +178,22 @@ internal class SettingsDeviceHooks(private val module: XposedModule) {
                         result
                     }
             }
-        }.onFailure { error -> module.log(Log.WARN, TAG, "Could not hook Settings home fragment", error) }
+        }
 
-        runCatching {
-            val device = classLoader.loadClass(MY_DEVICE_SETTINGS)
-            device.declaredMethods.firstOrNull { it.name == "startRuntimeShader" && it.parameterCount == 1 }?.let { method ->
-                module.hook(method)
-                    .setExceptionMode(ExceptionMode.PROTECTIVE)
-                    .setId("settings-appearance:device-shader")
+        SettingsSurfaceResolver.device(classLoader) { device ->
+            SettingsSurfaceResolver.shaders(device, classLoader, { method ->
+                module.hook(method).setExceptionMode(ExceptionMode.PROTECTIVE).setId("settings-appearance:device-shader")
                     .intercept { chain ->
                         if (SettingsAppearanceApplier.shouldSuppressDeviceShader(chain.thisObject)) null else chain.proceed()
                     }
-            }
+            }, { method ->
+                module.hook(method).setExceptionMode(ExceptionMode.PROTECTIVE).setId("settings-appearance:device-background")
+                    .intercept { chain ->
+                        val result = chain.proceed()
+                        SettingsAppearanceApplier.applyDevice(chain.thisObject)
+                        result
+                    }
+            })
             val onViewCreated = device.declaredMethods.firstOrNull { it.name == "onViewCreated" && it.parameterCount == 2 }
             if (onViewCreated != null) {
                 module.hook(onViewCreated)
@@ -202,16 +206,6 @@ internal class SettingsDeviceHooks(private val module: XposedModule) {
                         result
                     }
             }
-            device.declaredMethods.filter { it.name == "setDeviceShaderBackground" }.forEachIndexed { index, method ->
-                module.hook(method)
-                    .setExceptionMode(ExceptionMode.PROTECTIVE)
-                    .setId("settings-appearance:device-background-$index")
-                    .intercept { chain ->
-                        val result = chain.proceed()
-                        SettingsAppearanceApplier.applyDevice(chain.thisObject)
-                        result
-                    }
-            }
             hookLifecycle(device, "device", after = { target ->
                 SettingsAppearanceApplier.applyDevice(target)
                 SettingsAppearanceApplier.applyLogo(target)
@@ -219,7 +213,7 @@ internal class SettingsDeviceHooks(private val module: XposedModule) {
                 SettingsAppearanceApplier.destroyDevice(target)
                 SettingsAppearanceApplier.destroyLogo(target)
             })
-        }.onFailure { error -> module.log(Log.WARN, TAG, "Could not hook My Device appearance", error) }
+        }
     }
 
     private fun installActivityAppearanceHooks(classLoader: ClassLoader) {
@@ -321,113 +315,70 @@ internal class SettingsDeviceHooks(private val module: XposedModule) {
     }.getOrNull()
 
     private fun installCardBindingHook(classLoader: ClassLoader, preferences: SharedPreferences) {
-        val adapter = classLoader.loadClass(DEVICE_INFO_ADAPTER)
-        val setDataList = adapter.declaredMethods.firstOrNull {
-            it.name == "setDataList" && it.parameterCount == 1
-        } ?: error("DeviceInfoAdapter.setDataList not found")
-        module.hook(setDataList)
-            .setExceptionMode(ExceptionMode.PROTECTIVE)
-            .setId("settings-device-profile:data-list")
-            .intercept { chain ->
-                val profile = preferences.toDeviceProfileSettings()
-                if (profile.enabled) {
-                    applyDataListOverride(chain.thisObject, chain.getArg(0), profile)
+        DeviceProfileBinding.install(classLoader) { binding ->
+            module.hook(binding.setRows).setExceptionMode(ExceptionMode.PROTECTIVE)
+                .setId("settings-device-profile:data-list").intercept { chain ->
+                    val p = preferences.toDeviceProfileSettings()
+                    if (p.enabled) (chain.getArg(0) as? Array<*>)?.forEach { card ->
+                        applyModel(binding, chain.thisObject, card, p)
+                    }
+                    chain.proceed()
                 }
-                chain.proceed()
-            }
-        val bind = adapter.declaredMethods.firstOrNull {
-            it.name == "onBindViewHolder" && it.parameterCount == 2
-        } ?: error("DeviceInfoAdapter.onBindViewHolder not found")
-        module.hook(bind)
-            .setExceptionMode(ExceptionMode.PROTECTIVE)
-            .setId("settings-device-profile:bind-card")
-            .intercept { chain ->
-                val profile = preferences.toDeviceProfileSettings()
-                if (profile.enabled) {
-                    applyCardOverride(chain.thisObject, chain.getArg(1) as? Int ?: -1, profile)
+            module.hook(binding.bind).setExceptionMode(ExceptionMode.PROTECTIVE)
+                .setId("settings-device-profile:bind-card").intercept { chain ->
+                    val p = preferences.toDeviceProfileSettings()
+                    if (p.enabled) {
+                        val index = chain.getArg(1) as? Int ?: -1
+                        applyModel(binding, chain.thisObject, (binding.rows.get(chain.thisObject) as? Array<*>)?.getOrNull(index), p)
+                    }
+                    chain.proceed()
                 }
-                chain.proceed()
-            }
+        }
     }
 
     private fun installDirectDetailHooks(classLoader: ClassLoader, preferences: SharedPreferences) {
-        val detail = classLoader.loadClass(MY_DEVICE_DETAIL_SETTINGS)
-        val memory = detail.declaredMethods.firstOrNull {
-            it.name == "initMemoryInfo" && it.parameterCount == 0
-        } ?: error("MiuiMyDeviceDetailSettings.initMemoryInfo not found")
-        module.hook(memory)
-            .setExceptionMode(ExceptionMode.PROTECTIVE)
-            .setId("settings-device-profile:detail-memory")
-            .intercept { chain ->
-                val result = chain.proceed()
-                val profile = preferences.toDeviceProfileSettings()
-                if (profile.enabled && profile.storage.isNotBlank()) {
-                    runCatching {
-                        val card = chain.thisObject.javaClass
-                            .getDeclaredField("mMemoryCardItem")
-                            .apply { isAccessible = true }
-                            .get(chain.thisObject)
-                        card.javaClass.getMethod("setValue", CharSequence::class.java)
-                            .invoke(card, profile.storage)
+        SettingsSurfaceResolver.owner("settings-device-detail-v1", classLoader, arrayOf("setting_About_phone_device"), { owner ->
+            runCatching { owner.getMethod("getView").returnType == View::class.java &&
+                Activity::class.java.isAssignableFrom(owner.getMethod("getActivity").returnType) }.getOrDefault(false)
+        }) { owner ->
+            SettingsSurfaceResolver.member("settings-device-memory-v1", owner, classLoader, Void.TYPE, emptyArray(), { m ->
+                "device_internal_memory" in m.usingStrings && m.invokes.any { it.name == "findViewById" } &&
+                    m.invokes.any { it.name == "setOnClickListener" }
+            }) { init ->
+                module.hook(init).setExceptionMode(ExceptionMode.PROTECTIVE).setId("settings-device-profile:detail-memory")
+                    .intercept { chain ->
+                        val result = chain.proceed()
+                        val p = preferences.toDeviceProfileSettings()
+                        if (p.enabled && p.storage.isNotBlank()) runCatching {
+                            val root = chain.thisObject.javaClass.getMethod("getView").invoke(chain.thisObject) as? View
+                            if (root != null) {
+                                val r = root.resources
+                                val memory = r.getIdentifier("memory", "id", SETTINGS_PACKAGE)
+                                val value = r.getIdentifier("card_value", "id", SETTINGS_PACKAGE)
+                                if (memory != 0 && value != 0) root.findViewById<View>(memory)
+                                    ?.findViewById<TextView>(value)?.text = p.storage
+                            }
+                        }
+                        result
                     }
-                }
-                result
             }
-    }
-
-    @Suppress("UNCHECKED_CAST")
-    private fun applyCardOverride(adapter: Any?, position: Int, profile: DeviceProfileSettings) {
-        if (adapter == null || position < 0) return
-        val cards = runCatching {
-            adapter.javaClass.getDeclaredField("cardInfos").apply { isAccessible = true }.get(adapter) as? Array<*>
-        }.getOrNull() ?: return
-        val card = cards.getOrNull(position) ?: return
-        val type = card.javaClass
-        val index = type.getMethod("getIndex").invoke(card) as? Int ?: -1
-        val key = (type.getMethod("getKey").invoke(card) as? String).orEmpty()
-        val title = (type.getMethod("getTitle").invoke(card) as? String).orEmpty()
-        val adapterType = adapterType(adapter)
-        val value = overrideValue(adapterType, index, key, title, profile)
-        if (value != null) {
-            type.getMethod("setValue", String::class.java).invoke(card, value)
-        }
-        applyCameraParts(card, index, profile)
-    }
-
-    private fun applyDataListOverride(adapter: Any?, data: Any?, profile: DeviceProfileSettings) {
-        if (adapter == null || data == null || !data.javaClass.isArray) return
-        val count = java.lang.reflect.Array.getLength(data)
-        val type = adapterType(adapter)
-        repeat(count) { position ->
-            val card = java.lang.reflect.Array.get(data, position) ?: return@repeat
-            val cardType = card.javaClass
-            val index = runCatching { cardType.getMethod("getIndex").invoke(card) as? Int ?: -1 }.getOrDefault(-1)
-            val key = runCatching { (cardType.getMethod("getKey").invoke(card) as? String).orEmpty() }.getOrDefault("")
-            val title = runCatching { (cardType.getMethod("getTitle").invoke(card) as? String).orEmpty() }.getOrDefault("")
-            val value = overrideValue(type, index, key, title, profile)
-            if (value != null) {
-                runCatching { cardType.getMethod("setValue", String::class.java).invoke(card, value) }
-            }
-            applyCameraParts(card, index, profile)
         }
     }
 
-    private fun adapterType(adapter: Any): Int = runCatching {
-        adapter.javaClass.getDeclaredField("mType").apply { isAccessible = true }.getInt(adapter)
-    }.getOrDefault(0)
+    private fun applyModel(binding: DeviceProfileBinding, adapter: Any, card: Any?, profile: DeviceProfileSettings) {
+        if (card == null || !binding.index.declaringClass.isInstance(card)) return
+        val index = binding.index.getInt(card)
+        val key = binding.key.get(card) as? String ?: ""
+        val title = binding.title.get(card) as? String ?: ""
+        overrideValue(binding.kind.getInt(adapter), index, key, title, profile)?.let { binding.value.set(card, it) }
+        if (index == CAMERA_INDEX) {
+            if (profile.cameraRear.isNotBlank()) binding.rear.set(card, profile.cameraRear)
+            if (profile.cameraFront.isNotBlank()) binding.front.set(card, profile.cameraFront)
+        }
+    }
 
     private fun overrideValue(type: Int, index: Int, key: String, title: String, profile: DeviceProfileSettings): String? =
         if (type == 0 || type == 2) valueFor(index, key, title, profile) else valueForDetail(key, title, profile)
-
-    private fun applyCameraParts(card: Any, index: Int, profile: DeviceProfileSettings) {
-        if (index != CAMERA_INDEX) return
-        if (profile.cameraRear.isNotBlank()) {
-            runCatching { card.javaClass.getMethod("setFirstValue", String::class.java).invoke(card, profile.cameraRear) }
-        }
-        if (profile.cameraFront.isNotBlank()) {
-            runCatching { card.javaClass.getMethod("setSecondValue", String::class.java).invoke(card, profile.cameraFront) }
-        }
-    }
 
     private fun valueFor(index: Int, key: String, title: String, profile: DeviceProfileSettings): String? = when (index) {
         CPU_INDEX -> profile.processor.takeIf(String::isNotBlank)
@@ -459,12 +410,9 @@ internal class SettingsDeviceHooks(private val module: XposedModule) {
     private companion object {
         const val TAG = "HyperChangerSettings"
         const val SETTINGS_PACKAGE = "com.android.settings"
-        const val DEVICE_INFO_ADAPTER = "com.android.settings.device.DeviceInfoAdapter"
-        const val MY_DEVICE_DETAIL_SETTINGS = "com.android.settings.device.MiuiMyDeviceDetailSettings"
         const val MIUI_SETTINGS = "com.android.settings.MiuiSettings"
         const val SUB_SETTINGS = "com.android.settings.SubSettings"
         const val MY_DEVICE_INFO_ACTIVITY = "com.android.settings.Settings\$MyDeviceInfoActivity"
-        const val MY_DEVICE_SETTINGS = "com.android.settings.device.MiuiMyDeviceSettings"
         const val CPU_INDEX = 0
         const val BATTERY_INDEX = 1
         const val CAMERA_INDEX = 2

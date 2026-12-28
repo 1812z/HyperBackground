@@ -5,6 +5,8 @@ import com.ciallo.hyperbackground.hook.materials.lifecycle.MaterialHookDomains
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Canvas
+import com.ciallo.hyperbackground.hook.materials.liquid.LiquidCardDrawable
+import com.ciallo.hyperbackground.appearance.CARD_BACKGROUND_LIQUID
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
@@ -66,6 +68,7 @@ internal object GroupCardHooks {
         var originalPaintColor: Int? = null
         var fill: ColorDrawable? = null
         var frost: DynamicFrostDrawable? = null
+        var liquid: LiquidCardDrawable? = null
         var glass: DynamicSoftGlassDrawable? = null
         var replacement: Drawable? = null
         var applied = false
@@ -86,6 +89,7 @@ internal object GroupCardHooks {
                 }
                 state.host?.get()?.invalidate()
             }
+            runCatching { state.liquid?.dispose() }
             runCatching { state.frost?.dispose() }
             runCatching { state.glass?.dispose() }
         }
@@ -147,6 +151,7 @@ internal object GroupCardHooks {
             MaterialHookDomains.card.hook(module, method).setExceptionMode(ExceptionMode.PROTECTIVE)
                 .setId("dynamic-cards:$id-draw-$index").intercept { chain ->
                     val owner = chain.thisObject
+                    var liquid: LiquidCardDrawable? = null
                     var frost: DynamicFrostDrawable? = null
                     var glass: DynamicSoftGlassDrawable? = null
                     if (owner != null && type.isInstance(owner)) {
@@ -155,15 +160,21 @@ internal object GroupCardHooks {
                         if (host != null && state.host?.get() !== host) state.host = WeakReference(host)
                         val context = host?.context ?: state.context?.get() ?: ownerContext(owner, access)
                         if (context != null) update(owner, state, context)
+                        liquid = state.liquid
+                        liquid?.bindHost(host)
+                        liquid?.bindDecoration(owner)
+                        liquid?.beginFrame()
                         frost = state.frost
                         glass = state.glass
                         frost?.bindHost(host)
+                        frost?.bindDecoration(owner)
                         glass?.bindHost(host)
                         glass?.bindDecoration(owner)
                         frost?.beginFrame()
                         glass?.beginFrame()
                     }
                     try { chain.proceed() } finally {
+                        liquid?.endFrame()
                         frost?.endFrame()
                         glass?.endFrame()
                     }
@@ -190,9 +201,12 @@ internal object GroupCardHooks {
                 }
             }
             val colors = palette.forContext(context)
-            if (!colors.enabledFor(HookRuntime.targetPackage, ComponentKeys.GROUP_CARD)) {
+            if (!colors.enabledFor(HookRuntime.targetPackage, ComponentKeys.GROUP_CARD) ||
+                state.host?.get()?.let { com.ciallo.hyperbackground.hook.materials.dialog.SheetMaterialOwner.owns(it) ||
+                    com.ciallo.hyperbackground.hook.materials.bar.FloatingNavMaterial.owns(it) }==true) {
                 if (state.applied) {
                     state.applied = false
+                    state.liquid?.dispose(); state.liquid = null
                     state.frost?.dispose()
                     state.frost = null
                     state.glass?.dispose()
@@ -216,17 +230,34 @@ internal object GroupCardHooks {
             // 深色跟随浅色：开启后深色主题直接采用浅色侧的颜色/模糊/材质参数。
             val dark = night && !colors.darkFollowsLight
             // 柔光玻璃依赖 OS4 的 Bionics 材质 API 与系统开关（材质风格=柔光玻璃）；不可用时降级为磨砂。
+            val useLiquid = colors.mode == CARD_BACKGROUND_LIQUID
+            if (!useLiquid) { state.liquid?.dispose(); state.liquid = null }
             val useGlass = colors.mode == CARD_BACKGROUND_SOFT_GLASS
                 && groupClipAvailable
                 && DynamicSoftGlassDrawable.isBionicsActive(context)
-            val useFrost = !useGlass && colors.mode != CARD_BACKGROUND_COLOR && groupClipAvailable
+            val useFrost = !useLiquid && !useGlass && colors.mode != CARD_BACKGROUND_COLOR && groupClipAvailable
             val glassy = useGlass || useFrost
-            val color = if (glassy) {
+            val color = if (useLiquid) android.graphics.Color.TRANSPARENT else if (glassy) {
                 if (dark) colors.darkFrost else colors.lightFrost
             } else {
                 if (dark) colors.dark else colors.light
             }
             val replacement: Drawable = when {
+                useLiquid && state.host?.get() != null && groupClipAvailable -> {
+                    val host = requireNotNull(state.host?.get())
+                    val config = if (dark) colors.darkLiquidGlass else colors.lightLiquidGlass
+                    state.frost?.dispose(); state.frost = null
+                    state.glass?.dispose(); state.glass = null
+                    val existing = state.liquid
+                    if (existing != null && existing.params == config) existing.apply { cardCorners = colors.cardCorners } else {
+                        existing?.dispose()
+                        LiquidCardDrawable(host, config, 16f * context.resources.displayMetrics.density).also {
+                            it.cardCorners = colors.cardCorners
+                            it.bindDecoration(owner)
+                            state.liquid = it
+                        }
+                    }
+                }
                 useGlass -> {
                     val glass = state.glass ?: DynamicSoftGlassDrawable(context) { error ->
                         if (!access.glassFailureLogged) {
@@ -234,6 +265,7 @@ internal object GroupCardHooks {
                             module.log(Log.WARN, TAG, "Native soft glass unavailable; retaining the selected tint", error)
                         }
                     }.also { state.glass = it }
+                    glass.cardCorners = colors.cardCorners
                     glass.configure(
                         color,
                         if (dark) colors.darkGlass else colors.lightGlass,
@@ -251,6 +283,8 @@ internal object GroupCardHooks {
                             module.log(Log.WARN, TAG, "Native group blur unavailable; retaining the selected tint", error)
                         }
                     }.also { state.frost = it }
+                    // An unavailable Bionics renderer keeps the chosen card geometry on frost.
+                    frost.cardCorners = if (colors.mode == CARD_BACKGROUND_SOFT_GLASS) colors.cardCorners else com.ciallo.hyperbackground.appearance.CardCornerSettings()
                     frost.configure(
                         color,
                         if (dark) colors.darkBlur else colors.lightBlur,
@@ -280,13 +314,14 @@ internal object GroupCardHooks {
             state.failed = true
             runCatching {
                 val current = access.drawable.get(owner)
-                if (current === state.fill || current === state.frost || current === state.glass) access.drawable.set(owner, state.original)
+                if (current === state.fill || current === state.frost || current === state.glass || current === state.liquid) access.drawable.set(owner, state.original)
                 state.originalPaintColor?.let { color -> (access.paint?.get(owner) as? Paint)?.color = color }
             }
             state.frost?.dispose()
             state.frost = null
             state.glass?.dispose()
             state.glass = null
+            state.liquid?.dispose(); state.liquid = null
             state.replacement = null
             state.applied = false
             if (!access.failureLogged) {

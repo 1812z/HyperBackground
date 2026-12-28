@@ -1,13 +1,11 @@
 package com.ciallo.hyperbackground.ui.features.random
 
-import com.ciallo.hyperbackground.ui.components.PreferenceVisibility
-import com.ciallo.hyperbackground.ui.components.SettingsItemMargin
-import androidx.compose.foundation.layout.size
-import com.ciallo.hyperbackground.ui.components.SettingsIcon
-import com.ciallo.hyperbackground.ui.features.featureIcon
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -17,50 +15,80 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import com.ciallo.hyperbackground.background.config.BackgroundContract
+import com.ciallo.hyperbackground.HyperBackgroundApp
 import com.ciallo.hyperbackground.R
+import com.ciallo.hyperbackground.background.config.BackgroundContract
+import com.ciallo.hyperbackground.background.config.BackgroundSourceMode
 import com.ciallo.hyperbackground.ui.MainActivity
 import com.ciallo.hyperbackground.ui.components.AppCard
+import com.ciallo.hyperbackground.ui.components.BackgroundSourceDropdown
+import com.ciallo.hyperbackground.ui.components.PreferenceVisibility
+import com.ciallo.hyperbackground.ui.components.SettingsIcon
+import com.ciallo.hyperbackground.ui.components.SettingsItemMargin
+import com.ciallo.hyperbackground.ui.features.apps.scopedAppLabel
+import com.ciallo.hyperbackground.ui.features.featureIcon
+import com.ciallo.hyperbackground.ui.imageVector
+import com.ciallo.hyperbackground.ui.pages.readScopePackages
+import io.github.libxposed.service.XposedService
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.*
-import com.ciallo.hyperbackground.ui.imageVector
-import com.ciallo.hyperbackground.ui.components.PreferenceDropdown
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.GridView
 
-
-
+/** Provider-page remote control. exactly the same saved choices as the background detail pages. */
 @Composable
 internal fun RandomSlotControls(activity: MainActivity) {
     val config = activity.config
-    // 拨号盘槽位不参与随机背景：它沿用整屏宽度渲染基准，随机图无法正确居中。
-    val slotOptions = listOf(
+    val revision = activity.revision
+    val unified = remember(revision) { config.getBoolean(BackgroundContract.UNIFIED, false) }
+    val roots = listOf(
+        BackgroundContract.GLOBAL to R.string.background_global,
+        BackgroundContract.RANDOM_SLOT_UI to R.string.module_background,
+    )
+    // Dialpad uses its own native/manual mode and never participates in shared random images.
+    val appSlots = listOf(
         BackgroundContract.HOME to R.string.background_home,
         BackgroundContract.DEVICE to R.string.background_device,
-        BackgroundContract.GLOBAL to R.string.background_global,
         BackgroundContract.CONTACTS to R.string.background_contacts,
         BackgroundContract.MMS to R.string.background_mms,
         BackgroundContract.MMS_CHAT to R.string.background_mms_chat,
-        BackgroundContract.RANDOM_SLOT_UI to R.string.module_background,
+        BackgroundContract.CALENDAR to R.string.background_calendar,
     )
-    // 槽位状态直接从 config 读取，slotRevision 用于修改后强制重组。
-    var slotRevision by remember { mutableIntStateOf(0) }
-    val slotStates = remember(slotRevision) {
-        slotOptions.associate { (slot, _) -> slot to config.randomSlotState(slot) }
-    }
-    val enabledCount = slotStates.values.count { it != 0 }
+    val knownPackages = setOf(
+        BackgroundContract.PACKAGE_SETTINGS,
+        BackgroundContract.PACKAGE_CONTACTS,
+        BackgroundContract.PACKAGE_MMS,
+        BackgroundContract.PACKAGE_CALENDAR,
+    )
     var slotsExpanded by remember { mutableStateOf(false) }
+    var scopeVersion by remember { mutableIntStateOf(0) }
+    var otherApps by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    DisposableEffect(Unit) {
+        val listener: (XposedService?) -> Unit = { scopeVersion++ }
+        HyperBackgroundApp.addServiceListener(listener)
+        onDispose { HyperBackgroundApp.removeServiceListener(listener) }
+    }
+    LaunchedEffect(scopeVersion) {
+        val packages = readScopePackages().filterNot { it in knownPackages || it == activity.packageName }
+        otherApps = withContext(Dispatchers.IO) {
+            packages.map { BackgroundContract.appSlot(it) to scopedAppLabel(activity, it) }
+                .distinctBy { it.first }.sortedBy { it.second.lowercase() }
+        }
+    }
+    val visibleSlots = roots.map { it.first } +
+        if (unified) emptyList() else appSlots.map { it.first } + otherApps.map { it.first }
+    val activeCount = remember(revision, visibleSlots) {
+        visibleSlots.distinct().count { config.effectiveBackgroundSource(it) == BackgroundSourceMode.RANDOM }
+    }
     AppCard(Modifier.fillMaxWidth()) {
-        // 作用范围默认折叠为一行，点击展开各槽位三态选择，避免平铺占用过多纵向空间。
         BasicComponent(
             title = stringResource(R.string.random_slots_title),
             startAction = { SettingsIcon(featureIcon(R.string.random_slots_title)) },
             insideMargin = SettingsItemMargin,
-            summary = if (enabledCount == 0) {
-                stringResource(R.string.random_slots_none)
-            } else {
-                stringResource(R.string.random_slots_count, enabledCount)
-            },
+            summary = stringResource(R.string.random_active_source_count, activeCount),
             endActions = {
                 Icon(
                     MiuixIcons.Symbol.ChevronForward.imageVector,
@@ -72,24 +100,16 @@ internal fun RandomSlotControls(activity: MainActivity) {
         )
         PreferenceVisibility(slotsExpanded) {
             Column {
-                val stateOptions = listOf(
-                    stringResource(R.string.random_slot_off),
-                    stringResource(R.string.random_slot_refresh),
-                    stringResource(R.string.random_slot_pinned),
-                )
-                slotOptions.forEach { (slot, labelRes) ->
-                    PreferenceDropdown(
-                        title = stringResource(labelRes),
-                        icon = featureIcon(labelRes),
-                        summary = null,
-                        items = stateOptions,
-                        selectedIndex = slotStates[slot] ?: 0,
-                        onSelectedIndexChange = {
-                            config.setRandomSlotState(slot, it)
-                            slotRevision++
-                            activity.refreshUi()
-                        },
-                    )
+                roots.forEach { (slot, label) ->
+                    BackgroundSourceDropdown(activity, slot, stringResource(label), featureIcon(label))
+                }
+                PreferenceVisibility(!unified) {
+                    appSlots.forEach { (slot, label) ->
+                        BackgroundSourceDropdown(activity, slot, stringResource(label), featureIcon(label))
+                    }
+                    otherApps.forEach { (slot, label) ->
+                        BackgroundSourceDropdown(activity, slot, label, MiuixIcons.Symbol.GridView.imageVector)
+                    }
                 }
             }
         }

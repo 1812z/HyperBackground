@@ -44,14 +44,14 @@ internal object MiuixPaletteHook {
         val prefs = HookRuntime.preferences()
         fun refresh() {
             snapshot = Snapshot(
-                runCatching { prefs.getBoolean(MiuixPaletteConfig.ENABLED, false) }.getOrDefault(false),
-                MiuixPaletteConfig.read(prefs),
+                MiuixPaletteConfig.enabled(prefs, packageName),
+                MiuixPaletteConfig.effective(prefs, packageName),
             )
             if (active) installHooks()
         }
         refresh()
         listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (MiuixPaletteConfig.affects(key)) refresh()
+            if (MiuixPaletteConfig.affects(key, packageName)) refresh()
         }.also(prefs::registerOnSharedPreferenceChangeListener)
     }
 
@@ -206,3 +206,4 @@ internal object MiuixPaletteHook {
         }.getOrNull()
     }
 }
+

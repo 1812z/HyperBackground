@@ -5,13 +5,12 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.core.view.WindowInsetsControllerCompat
 import com.ciallo.hyperbackground.background.config.BackgroundContract
 import com.ciallo.hyperbackground.ui.pages.UpdateAvailableDialog
 import com.ciallo.hyperbackground.ui.components.AppModalHost
@@ -55,11 +54,8 @@ internal fun MainActivity.HyperBackgroundTheme(content: @Composable (ThemeOption
         )
     }
     MiuixTheme(controller = controller) {
-        LaunchedEffect(dark) {
-            WindowInsetsControllerCompat(window, window.decorView).apply {
-                isAppearanceLightStatusBars = !dark
-                isAppearanceLightNavigationBars = !dark
-            }
+        SideEffect {
+            applyHostEdgeToEdge(dark)
         }
         GlassTheme(config, bottomBarBlurEnabled) {
             AppModalHost {

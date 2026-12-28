@@ -43,13 +43,38 @@ object RandomBackgroundFetcher {
      */
     private val rotation = RotationGate()
 
+    fun isRotating(): Boolean = rotation.isRunning()
+
     fun rotate(context: Context, manual: Boolean = false): String? =
-        rotation.run(android.os.SystemClock.elapsedRealtime(), manual) {
-            val config = ConfigManager.get(context)
-            if (config.getBoolean(BackgroundContract.UI_RANDOM_BG_ENABLED, false) && config.refreshableRandomSlots().isNotEmpty())
-                fetchForSlotBlocking(context, BackgroundContract.SHARED)
-            else null
+        rotateIfNeeded(context, manual, onlyMissing = false)
+
+    /** Page-open requests from all hooked applications and our own UI enter this same gate. */
+    fun rotateOnPage(context: Context, owner: String): String? =
+        rotateIfNeeded(context, manual = false, onlyMissing = false, pageOwner = owner)
+
+    fun ensureCached(context: Context) {
+        Thread({ rotateIfNeeded(context.applicationContext, manual = true, onlyMissing = true) }, "RandomBg-First").start()
+    }
+
+    private fun rotateIfNeeded(context: Context, manual: Boolean, onlyMissing: Boolean, pageOwner: String? = null): String? {
+        val config = ConfigManager.get(context)
+        if (config.refreshableRandomSlots().isEmpty()) return null
+        return rotation.run(android.os.SystemClock.elapsedRealtime(), manual, canStart = {
+            if (pageOwner == null) true
+            else {
+                val now = System.currentTimeMillis()
+                config.getInt(BackgroundContract.UI_RANDOM_BG_MODE, BackgroundContract.RANDOM_BG_MODE_MANUAL) ==
+                    BackgroundContract.RANDOM_BG_MODE_PAGE &&
+                    pageOwner in config.refreshableRandomSlots() &&
+                    RandomPageInterval.due(config, now) &&
+                    config.recordPageRandomAttempt(now)
+            }
+        }) {
+            if (config.refreshableRandomSlots().isEmpty() || (onlyMissing &&
+                    com.ciallo.hyperbackground.background.config.BackgroundSources.generation(config) != null)) null
+            else fetchForSlotBlocking(context, BackgroundContract.SHARED)
         }
+    }
 
     private fun fetchForSlotBlocking(context: Context, slot: String): String? {
         val config = ConfigManager.get(context)
@@ -81,7 +106,14 @@ object RandomBackgroundFetcher {
     /** 异步拉取；[onResult] 在调用线程（后台线程）回调，UI 侧需自行切回主线程。 */
     fun fetchForSlot(context: Context, slot: String, onResult: (error: String?) -> Unit) {
         Thread({
-            onResult(rotate(context))
+            val outcome = runCatching {
+                val error = rotateOnPage(context.applicationContext, slot)
+                // A skipped request can mean another app is publishing this exact shared image.
+                // Let a cold-start UI wait for that existing worker rather than showing stale media.
+                rotation.awaitIdle()
+                error
+            }.getOrElse { it.message ?: it.javaClass.simpleName }
+            onResult(outcome)
         }, "RandomBg-$slot").start()
     }
 

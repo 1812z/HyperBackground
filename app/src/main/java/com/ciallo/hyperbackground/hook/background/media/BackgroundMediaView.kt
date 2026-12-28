@@ -33,6 +33,8 @@ internal class BackgroundMediaView(
 ) : FrameLayout(context) {
 
     private var imageView: ImageView? = null
+    private val initialLoad = com.ciallo.hyperbackground.hook.runtime.StartupTiming.start()
+    private var cacheHit = false
     private var imageDrawable: Drawable? = null
     private var imageLayoutListener: View.OnLayoutChangeListener? = null
     private var lastImageDisplayBounds: RectF? = null
@@ -106,6 +108,7 @@ internal class BackgroundMediaView(
     }
 
     fun dispose() {
+        com.ciallo.hyperbackground.hook.materials.liquid.LiquidBackdrops.remove(this)
         disposed = true
         onReady = null
         onImageDisplayBoundsChanged = null
@@ -138,9 +141,10 @@ internal class BackgroundMediaView(
                 ViewGroup.LayoutParams.MATCH_PARENT,
             )
         )
-        val mediaKey = "remote:${source.slot}:${source.random}:${source.mime}:${source.size}:${source.modified}"
+        val mediaKey = source.imageCacheKey()
         val cached = BackgroundImageLoader.cached(resources, mediaKey, source.zoom)
         if (cached != null) {
+            cacheHit = true
             bindImage(cached)
             return
         }
@@ -161,6 +165,11 @@ internal class BackgroundMediaView(
     private fun bindImage(drawable: Drawable) {
         imageDrawable = drawable
         imageView?.setImageDrawable(drawable)
+        // Sampling is opt-in for an unfiltered static image. Do not replace native blur,
+        // opacity, video or animated content with a stale/raw wallpaper frame.
+        if (drawable is android.graphics.drawable.BitmapDrawable && source.opacity == 100 && (!source.blurEnabled || source.blurRadius == 0) && source.brightness == 100) {
+            imageView?.let { com.ciallo.hyperbackground.hook.materials.liquid.LiquidBackdrops.publish(this, it) }
+        }
         applyImageBrightness()
         applyImageScale()
         (drawable as? AnimatedImageDrawable)?.let {
@@ -173,6 +182,7 @@ internal class BackgroundMediaView(
     private fun markReady() {
         if (disposed || isReady || loadFailed) return
         isReady = true
+        com.ciallo.hyperbackground.hook.runtime.StartupTiming.mediaReady(initialLoad, cacheHit)
         onReady?.invoke()
     }
 

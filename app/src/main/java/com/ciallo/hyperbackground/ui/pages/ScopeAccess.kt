@@ -37,4 +37,5 @@ internal val DECLARED_SCOPE_PACKAGES = listOf(
     BackgroundContract.PACKAGE_SECURITY_CENTER,
     BackgroundContract.PACKAGE_POWER_KEEPER,
     BackgroundContract.PACKAGE_MI_SETTINGS,
+    BackgroundContract.PACKAGE_CALENDAR,
 )

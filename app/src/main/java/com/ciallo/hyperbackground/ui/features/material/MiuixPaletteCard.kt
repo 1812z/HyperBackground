@@ -19,27 +19,48 @@ import com.ciallo.hyperbackground.ui.components.*
 import top.yukonga.miuix.kmp.basic.BasicComponent
 
 @Composable
-internal fun MiuixPaletteCard(activity: MainActivity) {
+internal fun MiuixPaletteCard(activity: MainActivity, packageName: String? = null) {
     val prefs = activity.config
     var enabled by remember(activity.revision) {
-        mutableStateOf(prefs.getBoolean(MiuixPaletteConfig.ENABLED, false))
+        mutableStateOf(MiuixPaletteConfig.globalEnabled(prefs))
     }
-    var colors by remember(activity.revision) { mutableStateOf(MiuixPaletteConfig.read(prefs)) }
-    var editing by remember { mutableStateOf<Entry?>(null) }
+    var mode by remember(activity.revision, packageName) {
+        mutableIntStateOf(packageName?.let { MiuixPaletteConfig.mode(prefs, it) } ?: MiuixPaletteConfig.INHERIT)
+    }
+    var colors by remember(activity.revision, packageName) {
+        mutableStateOf(MiuixPaletteConfig.read(prefs, packageName))
+    }
+    var editing by remember(packageName) { mutableStateOf<Entry?>(null) }
 
     SectionTitle(stringResource(R.string.palette_heading))
     AppCard(Modifier.fillMaxWidth()) {
-        PreferenceSwitch(
-            title = stringResource(R.string.palette_enabled),
-            summary = stringResource(R.string.palette_summary),
-            icon = null,
-            checked = enabled,
-            onCheckedChange = {
-                enabled = it
-                prefs.edit().putBoolean(MiuixPaletteConfig.ENABLED, it).apply()
-            },
-        )
-        PreferenceVisibility(enabled) {
+        if (packageName == null) {
+            PreferenceSwitch(
+                title = stringResource(R.string.palette_enabled),
+                summary = stringResource(R.string.palette_summary),
+                icon = null,
+                checked = enabled,
+                onCheckedChange = {
+                    enabled = it
+                    prefs.edit().putBoolean(MiuixPaletteConfig.ENABLED, it).apply()
+                },
+            )
+        } else {
+            val off = stringResource(R.string.palette_off)
+            val on = stringResource(R.string.palette_on)
+            PreferenceDropdown(
+                title = stringResource(R.string.palette_enabled),
+                summary = stringResource(R.string.palette_scope_summary),
+                icon = null,
+                items = listOf(stringResource(R.string.palette_follow_global, if (enabled) on else off), off, on),
+                selectedIndex = mode,
+                onSelectedIndexChange = {
+                    mode = it
+                    prefs.edit().putInt(MiuixPaletteConfig.modeKey(packageName), it).apply()
+                },
+            )
+        }
+        PreferenceVisibility(if (packageName == null) enabled else mode == MiuixPaletteConfig.ON) {
             Column {
                 for (entry in MiuixPaletteConfig.entries) {
                     val current = colors[entry]
@@ -67,13 +88,13 @@ internal fun MiuixPaletteCard(activity: MainActivity) {
             onDismiss = { editing = null },
             resetLabel = stringResource(R.string.palette_reset),
             onReset = {
-                prefs.edit().remove(entry.key).apply()
-                colors = MiuixPaletteConfig.read(prefs)
+                prefs.edit().remove(entry.keyFor(packageName)).apply()
+                colors = MiuixPaletteConfig.read(prefs, packageName)
                 editing = null
             },
             onSave = { selected ->
-                prefs.edit().putInt(entry.key, selected.toArgb()).apply()
-                colors = MiuixPaletteConfig.read(prefs)
+                prefs.edit().putInt(entry.keyFor(packageName), selected.toArgb()).apply()
+                colors = MiuixPaletteConfig.read(prefs, packageName)
                 editing = null
             },
         )
@@ -90,3 +111,4 @@ private fun paletteLabel(entry: Entry): String {
     })
     return stringResource(R.string.palette_role_format, mode, role)
 }
+

@@ -118,7 +118,14 @@ private fun adaptContactsSurfaces(activity: Activity, throttled: Boolean) {
 }
 
 internal fun adaptContactsPinnedHeader(header: View) {
-    if (header.javaClass.name != "com.android.contacts.list.ContactListPinnedHeaderView") return
+    // The semantic renderer may also draw other sticky views. Verify our native
+    // single-TextView LinearLayout with the three-argument header constructor.
+    if (header !is android.widget.LinearLayout || header.childCount != 1 ||
+        header.getChildAt(0) !is android.widget.TextView ||
+        header.javaClass.declaredConstructors.none { ctor ->
+            ctor.parameterTypes.contentEquals(arrayOf(android.content.Context::class.java,
+                android.util.AttributeSet::class.java, View::class.java))
+        }) return
     val activity = findActivity(header.context) ?: return
     if (activity.packageName != BackgroundContract.PACKAGE_CONTACTS ||
         !matchesContactsSettings(activity.javaClass.name)) return

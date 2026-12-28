@@ -21,6 +21,11 @@ class SettingsAppearanceProvider : ContentProvider() {
         val slot = uri.pathSegments.firstOrNull().orEmpty()
         val file = appearanceFile(slot)
         val prefs = requireContext().getSharedPreferences(SETTINGS_APPEARANCE_PREFERENCES, 0)
+        // Home/device wallpapers are now rendered through BackgroundContract only; device
+        // profile cards, logos and other legacy assets keep their independent provider paths.
+        val owned = (slot == APPEARANCE_SLOT_HOME || slot == APPEARANCE_SLOT_DEVICE) &&
+            requireContext().getSharedPreferences(com.ciallo.hyperbackground.background.config.BackgroundContract.PREFS, 0)
+                .getBoolean(com.ciallo.hyperbackground.background.config.LegacySettingsMedia.OWNED, false)
         val columns = projection ?: COLUMNS
         val row = MatrixCursor(columns)
         val values = mapOf(
@@ -29,7 +34,7 @@ class SettingsAppearanceProvider : ContentProvider() {
             COLUMN_MODIFIED to if (file.isFile) file.lastModified() else -1L,
             // MatrixCursor is read through Cursor.getInt() in the Settings process.
             // Store a numeric flag so the value survives the provider IPC boundary.
-            COLUMN_ENABLED to if (enabled(prefs, slot)) 1 else 0,
+            COLUMN_ENABLED to if (!owned && enabled(prefs, slot)) 1 else 0,
             COLUMN_OPACITY to opacity(prefs, slot),
             COLUMN_BLUR to blur(prefs, slot),
             COLUMN_FONT to font(prefs, slot),

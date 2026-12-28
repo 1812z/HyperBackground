@@ -45,7 +45,7 @@ fun ComponentScopePage(
         mutableStateOf(activity.config.getBoolean(BackgroundContract.UI_TOP_BUTTON_BACKGROUND_ENABLED, false))
     }
     // 全局壁纸是否已有可用的图：没配过就把副标题换成引导文案，而不是让开关显得「开了也没反应」。
-    val globalWallpaperReady = remember {
+    val globalWallpaperReady = remember(activity.revision) {
         activity.config.currentBackgroundFile(BackgroundContract.GLOBAL).isFile
     }
     FeatureList(modifier, padding) {
@@ -72,12 +72,39 @@ fun ComponentScopePage(
                         },
                     )
                     PreferenceSwitch(
+                        title = stringResource(R.string.component_preserve_card_accent),
+                        summary = stringResource(R.string.component_preserve_card_accent_summary),
+                        icon = featureIcon(R.string.component_standalone_card),
+                        checked = appearance.preserveCardAccent,
+                        onCheckedChange = { value ->
+                            activity.updateAppearance { it.copy(preserveCardAccent = value) }
+                        },
+                    )
+                    PreferenceSwitch(
                         title = stringResource(R.string.component_popup),
                         icon = featureIcon(R.string.component_popup),
                         summary = stringResource(R.string.component_popup_summary),
                         checked = appearance.componentPopup,
                         onCheckedChange = { value ->
                             activity.updateAppearance { it.copy(componentPopup = value) }
+                        },
+                    )
+                    PreferenceSwitch(
+                        title = stringResource(R.string.component_bottom_sheet),
+                        icon = featureIcon(R.string.component_bottom_sheet),
+                        summary = stringResource(R.string.component_bottom_sheet_summary),
+                        checked = appearance.componentBottomSheet,
+                        onCheckedChange = { value ->
+                            activity.updateAppearance { it.copy(componentBottomSheet = value) }
+                        },
+                    )
+                    PreferenceSwitch(
+                        title = stringResource(R.string.component_floating_nav_bar),
+                        icon = featureIcon(R.string.component_floating_nav_bar),
+                        summary = stringResource(R.string.component_floating_nav_bar_summary),
+                        checked = appearance.componentFloatingNavBar,
+                        onCheckedChange = { value ->
+                            activity.updateAppearance { it.copy(componentFloatingNavBar = value) }
                         },
                     )
                     PreferenceSwitch(

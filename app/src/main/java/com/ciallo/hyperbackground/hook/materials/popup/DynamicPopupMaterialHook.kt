@@ -1,6 +1,12 @@
 package com.ciallo.hyperbackground.hook.materials.popup
 
 import com.ciallo.hyperbackground.hook.materials.lifecycle.MaterialHookDomains
+import com.ciallo.hyperbackground.hook.materials.dialog.SheetMaterialOwner
+import com.ciallo.hyperbackground.hook.materials.liquid.LiquidBackdrops
+import com.ciallo.hyperbackground.hook.materials.liquid.LiquidCardDrawable
+import com.ciallo.hyperbackground.appearance.KEY_DARK_LIQUID
+import com.ciallo.hyperbackground.appearance.KEY_LIGHT_LIQUID
+import com.ciallo.hyperbackground.appearance.KEY_PRESERVE_CARD_ACCENT
 
 import android.content.SharedPreferences
 import android.content.res.Configuration
@@ -16,6 +22,7 @@ import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.widget.ListView
 import com.ciallo.hyperbackground.hook.runtime.HookRuntime
+import com.ciallo.hyperbackground.appearance.CARD_BACKGROUND_LIQUID
 import com.ciallo.hyperbackground.appearance.ComponentKeys
 import com.ciallo.hyperbackground.appearance.KEY_APP_COMPONENT_DISABLED
 import com.ciallo.hyperbackground.appearance.KEY_APP_SCOPE_DISABLED
@@ -23,6 +30,7 @@ import com.ciallo.hyperbackground.appearance.KEY_CARD_DARK_FOLLOWS_LIGHT
 import com.ciallo.hyperbackground.appearance.KEY_CARD_BACKGROUND_MODE
 import com.ciallo.hyperbackground.appearance.KEY_DARK_CARD_BACKGROUND_MODE
 import com.ciallo.hyperbackground.appearance.KEY_COMPONENT_POPUP
+import com.ciallo.hyperbackground.appearance.KEY_COMPONENT_BOTTOM_SHEET
 import com.ciallo.hyperbackground.appearance.KEY_CUSTOM_CARD_ENABLED
 import com.ciallo.hyperbackground.appearance.KEY_DARK_CARD_COLOR
 import com.ciallo.hyperbackground.appearance.KEY_DARK_CARD_BLUR
@@ -32,6 +40,7 @@ import com.ciallo.hyperbackground.appearance.KEY_LIGHT_CARD_COLOR
 import com.ciallo.hyperbackground.appearance.KEY_LIGHT_CARD_BLUR
 import com.ciallo.hyperbackground.appearance.KEY_LIGHT_FROST_COLOR
 import com.ciallo.hyperbackground.appearance.KEY_LIGHT_SOFT_GLASS
+import com.ciallo.hyperbackground.appearance.CARD_BACKGROUND_COLOR
 import com.ciallo.hyperbackground.appearance.CARD_BACKGROUND_SOFT_GLASS
 import com.ciallo.hyperbackground.appearance.CARD_BACKGROUND_FROST
 import com.ciallo.hyperbackground.hook.materials.render.DynamicFrostDrawable
@@ -42,6 +51,10 @@ import com.ciallo.hyperbackground.hook.materials.dialog.DynamicDialogPanelMateri
 import io.github.libxposed.api.XposedInterface.ExceptionMode
 import io.github.libxposed.api.XposedModule
 import java.lang.reflect.Modifier
+import com.ciallo.hyperbackground.hook.runtime.discovery.VerifiedMethodCache
+import com.ciallo.hyperbackground.hook.runtime.discovery.VerifiedMethodShape
+import com.ciallo.hyperbackground.hook.runtime.discovery.VerifiedMembers
+import org.luckypray.dexkit.DexKitBridge
 import java.util.WeakHashMap
 
 /** Apply popup color to the rounded outer surface, not the list inside it. */
@@ -58,6 +71,16 @@ internal object DynamicPopupMaterialHook {
     @Volatile private var palette = DynamicMaterialPalette()
     private val main = Handler(Looper.getMainLooper())
     private var preferences: SharedPreferences? = null
+    private val reportedRoutes=WeakHashMap<View,String>()
+    private val nativeLiquidPopups = WeakHashMap<View, Unit>()
+    private val nativeMenuLiquid = com.ciallo.hyperbackground.hook.materials.topbar.NativeMenuGlass(MaterialHookDomains.card)
+    internal fun awaitVerifiedLiquid(view: View): Boolean {
+        if (!PopupLayoutBridge.sameActivityMenu(view)) return false
+        val cfg = menuPalette(view)
+        return cfg.mode == CARD_BACKGROUND_LIQUID &&
+            cfg.enabledFor(HookRuntime.targetPackage, ComponentKeys.POPUP) &&
+            replacements[view] !is LiquidCardDrawable
+    }
     private val originals = WeakHashMap<View, Drawable?>()
     private val replacements = WeakHashMap<View, Drawable>()
     private val appliedPalettes = WeakHashMap<View, DynamicMaterialPalette>()
@@ -69,11 +92,11 @@ internal object DynamicPopupMaterialHook {
     private val deniedWindowBlur = WeakHashMap<View, Boolean>()
     private val listener = SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
         if (MaterialHookDomains.card.isActive && (key == null || key in setOf(
-                KEY_CUSTOM_CARD_ENABLED, KEY_COMPONENT_POPUP, KEY_LIGHT_CARD_COLOR,
+                KEY_CUSTOM_CARD_ENABLED, KEY_COMPONENT_POPUP, KEY_COMPONENT_BOTTOM_SHEET, KEY_LIGHT_CARD_COLOR,
                 KEY_DARK_CARD_COLOR, KEY_CARD_DARK_FOLLOWS_LIGHT, KEY_CARD_BACKGROUND_MODE, KEY_DARK_CARD_BACKGROUND_MODE,
                 KEY_LIGHT_FROST_COLOR, KEY_DARK_FROST_COLOR,
                 KEY_LIGHT_CARD_BLUR, KEY_DARK_CARD_BLUR,
-                KEY_LIGHT_SOFT_GLASS, KEY_DARK_SOFT_GLASS,
+                KEY_LIGHT_SOFT_GLASS, KEY_DARK_SOFT_GLASS, KEY_LIGHT_LIQUID, KEY_DARK_LIQUID, KEY_PRESERVE_CARD_ACCENT,
                 KEY_APP_SCOPE_DISABLED, KEY_APP_COMPONENT_DISABLED,
             )
         )) {
@@ -81,22 +104,30 @@ internal object DynamicPopupMaterialHook {
             main.post {
                 if (!MaterialHookDomains.card.isCurrent(token)) return@post
                 palette = DynamicMaterialPalette.read(prefs)
-                originals.keys.toList().forEach { applyBackground(it, true) }
+                (originals.keys + nativeLiquidPopups.keys).toSet().forEach { applyBackground(it, true) }
                 DynamicDialogPanelMaterial.refresh(palette)
                 DynamicActionSheetMaterial.refresh(palette)
+                SheetMaterialOwner.refresh(palette)
             }
         }
     }
+
+    internal fun menuPalette(view: View) = palette.forContext(view.context)
 
     fun clearForDisable() {
         preferences?.unregisterOnSharedPreferenceChangeListener(listener)
         preferences = null
         main.removeCallbacksAndMessages(null)
         palette = DynamicMaterialPalette()
+        nativeMenuLiquid.clear()
+        MenuGlassHandoff.clear()
+        PopupLayoutBridge.clear()
         runCatching { DynamicDialogPanelMaterial.clearForDisable() }
         runCatching { DynamicActionSheetMaterial.clearForDisable() }
         val views = (originals.keys + replacements.keys + glass.keys + frost.keys + outlines.keys).toSet()
         views.forEach { view -> runCatching { restoreBackground(view) } }
+        nativeLiquidPopups.clear()
+        reportedRoutes.clear()
         originals.clear()
         replacements.clear()
         appliedPalettes.clear()
@@ -114,12 +145,21 @@ internal object DynamicPopupMaterialHook {
         preferences = prefs
         palette = DynamicMaterialPalette.read(prefs)
         prefs.registerOnSharedPreferenceChangeListener(listener)
+        SheetMaterialOwner.refresh(palette)
+        runCatching { SheetMaterialOwner.installNativeOwners(module, loader) }
+            .onFailure { module.log(Log.WARN, TAG, "Native MIUIX sheet owner unavailable", it) }
+        runCatching { PopupLayoutBridge.install(module,
+            { palette.anyEnabledFor(HookRuntime.targetPackage, ComponentKeys.POPUP) || palette.anyEnabledFor(HookRuntime.targetPackage, ComponentKeys.BOTTOM_SHEET) },
+            { applyBackground(it, true) }) }
+            .onFailure { module.log(Log.WARN, TAG, "Popup XML owner discovery unavailable", it) }
         runCatching { installPopupViewHook(loader) }
             .onFailure { module.log(Log.WARN, TAG, "PopupView hook unavailable", it) }
-        runCatching { installDropDownPopupHook(loader) }
-            .onFailure { module.log(Log.WARN, TAG, "MIUIX drop-down popup hook unavailable", it) }
-        runCatching { installHyperPopupHook(loader) }
-            .onFailure { module.log(Log.WARN, TAG, "HyperPopupWindow hook unavailable", it) }
+        if (!PopupLayoutPolicy.leaveIndependentMenusNative(HookRuntime.targetPackage)) {
+            runCatching { installDropDownPopupHook(loader) }
+                .onFailure { module.log(Log.WARN, TAG, "MIUIX drop-down popup hook unavailable", it) }
+            runCatching { installHyperPopupHook(loader) }
+                .onFailure { module.log(Log.WARN, TAG, "HyperPopupWindow hook unavailable", it) }
+        }
         runCatching { installDialogPanelHook(loader) }
             .onFailure { module.log(Log.WARN, TAG, "DialogParentPanel2 hook unavailable", it) }
         runCatching { installListSurfaceHook(loader) }
@@ -128,12 +168,12 @@ internal object DynamicPopupMaterialHook {
 
     private fun installPopupViewHook(loader: ClassLoader) {
         val type = Class.forName(POPUP_VIEW, false, loader)
-        val contentField = runCatching {
-            type.getDeclaredField("mContentView").apply { isAccessible = true }
-        }.getOrNull()
-        val contentGetter = if (contentField == null) type.getMethod("getContentView") else null
+        // PopupView exposes the actual popup content through a stable public View
+        // getter in both kept-name and obfuscated MIUIX releases.
+        val contentGetter = type.getMethod("getContentView")
+        check(View::class.java.isAssignableFrom(contentGetter.returnType))
         fun content(popup: View): View? = runCatching {
-            (contentField?.get(popup) ?: contentGetter?.invoke(popup)) as? View
+            contentGetter.invoke(popup) as? View
         }.getOrNull()
         type.declaredConstructors.forEachIndexed { index, ctor ->
             ctor.isAccessible = true
@@ -148,14 +188,12 @@ internal object DynamicPopupMaterialHook {
         }
         // Keep MIUIX's pass-window blur setup on the menu layer. Our glass replaces its
         // surface after prepareShow, but cannot sample the backdrop if setup is skipped.
-        val show = runCatching { type.getMethod("prepareShow", View::class.java) }.getOrNull()
-            ?: type.declaredMethods.singleOrNull { method ->
-                Modifier.isPublic(method.modifiers) && !Modifier.isStatic(method.modifiers) &&
-                    method.returnType == Boolean::class.javaPrimitiveType &&
-                    method.parameterTypes.contentEquals(arrayOf(View::class.java))
-            } ?: return
-        show.let { method ->
-            MaterialHookDomains.card.hook(module, method).setExceptionMode(ExceptionMode.PROTECTIVE)
+        val domain = MaterialHookDomains.card
+        val token = domain.generation
+        VerifiedMethodCache.resolve("popupview-prepare-show-v1", type, loader,
+            VerifiedMethodShape(type, Boolean::class.javaPrimitiveType!!, arrayOf(View::class.java)),
+            { domain.isCurrent(token) }, { discoverPrepareShow(type, loader) }) { members ->
+            domain.hook(module, members.method).setExceptionMode(ExceptionMode.PROTECTIVE)
                 .setId("dynamic-cards:popupview-show").intercept { chain ->
                     val result = chain.proceed()
                     if (result == true) (chain.thisObject as? View)?.let { popup ->
@@ -166,6 +204,19 @@ internal object DynamicPopupMaterialHook {
         }
     }
 
+    private fun discoverPrepareShow(type: Class<*>, loader: ClassLoader): VerifiedMembers? {
+        System.loadLibrary("dexkit")
+        DexKitBridge.create(loader, false).use { bridge ->
+            val owner = bridge.getClassData(type) ?: return null
+            val method = owner.methods.singleOrNull { candidate ->
+                candidate.returnTypeName == "boolean" && candidate.paramTypeNames == listOf("android.view.View") &&
+                    candidate.invokes.any { it.className == "android.view.View" && it.name == "getLocalVisibleRect" } &&
+                    candidate.invokes.any { it.className == "android.view.View" && it.name == "getWindowToken" } &&
+                    candidate.invokes.any { it.className == "java.lang.ref.WeakReference" && it.name == "<init>" }
+            } ?: return null
+            return VerifiedMembers(method.getMethodInstance(loader))
+        }
+    }
     private fun installDialogPanelHook(loader: ClassLoader) {
         DynamicDialogPanelMaterial.install(module)
         val type = Class.forName(DIALOG_PANEL, false, loader)
@@ -181,21 +232,47 @@ internal object DynamicPopupMaterialHook {
 
     private fun installDropDownPopupHook(loader: ClassLoader) {
         val type = Class.forName(LIST_POPUP, false, loader)
-        val content = type.getDeclaredField("mContentView").apply { isAccessible = true }
-        val material = type.getDeclaredMethod("isMaterialEnabled").apply { isAccessible = true }
-        MaterialHookDomains.card.hook(module, material).setExceptionMode(ExceptionMode.PROTECTIVE)
-            .setId("dynamic-cards:dropdown-native-material").intercept { chain ->
-                val result = chain.proceed()
-                val surface = runCatching { content.get(chain.thisObject) as? View }.getOrNull()
-                val config = surface?.let { palette.forContext(it.context) } ?: palette
-                if (surface != null && isListPopup(surface) &&
-                    !shouldIgnore(surface) &&
-                    config.enabledFor(HookRuntime.targetPackage, ComponentKeys.POPUP) &&
-                    config.mode == CARD_BACKGROUND_SOFT_GLASS
-                ) true else result
-            }
+        val domain = MaterialHookDomains.card
+        val token = domain.generation
+        VerifiedMethodCache.resolve("dropdown-native-material-v1", type, loader,
+            VerifiedMethodShape(type, Boolean::class.javaPrimitiveType!!, emptyArray(), View::class.java),
+            { domain.isCurrent(token) }, { discoverDropDownMaterial(type, loader) }) { members ->
+            val content = members.field ?: return@resolve
+            domain.hook(module, members.method).setExceptionMode(ExceptionMode.PROTECTIVE)
+                .setId("dynamic-cards:dropdown-native-material").intercept { chain ->
+                    val result = chain.proceed()
+                    val surface = runCatching { content.get(chain.thisObject) as? View }.getOrNull()
+                    val config = surface?.let { palette.forContext(it.context) } ?: palette
+                    if (surface != null && isListPopup(surface) &&
+                        !shouldIgnore(surface) &&
+                        config.enabledFor(HookRuntime.targetPackage, ComponentKeys.POPUP) &&
+                        config.mode == CARD_BACKGROUND_SOFT_GLASS
+                    ) true else result
+                }
+        }
     }
 
+    // Both MIUIX variants gate the material using the popup's actual content View
+    // and package name; the older variant renames the method and helper.
+    private fun discoverDropDownMaterial(type: Class<*>, loader: ClassLoader): VerifiedMembers? {
+        System.loadLibrary("dexkit")
+        DexKitBridge.create(loader, false).use { bridge ->
+            val owner = bridge.getClassData(type) ?: return null
+            val method = owner.methods.singleOrNull { candidate ->
+                candidate.returnTypeName == "boolean" && candidate.paramTypeNames.isEmpty() &&
+                    candidate.invokes.any { it.className == "android.content.Context" && it.name == "getPackageName" } &&
+                    candidate.invokes.any {
+                        it.returnTypeName == "boolean" && (it.paramTypeNames ==
+                            listOf("android.view.View", "java.lang.String") || it.paramTypeNames ==
+                            listOf("android.view.View", "java.lang.String", "int"))
+                    }
+            } ?: return null
+            val field = method.usingFields.map { it.field }.distinctBy { it.descriptor }.singleOrNull {
+                it.className == type.name && it.typeName == "android.view.View"
+            } ?: return null
+            return VerifiedMembers(method.getMethodInstance(loader), field.getFieldInstance(loader))
+        }
+    }
     private fun installHyperPopupHook(loader: ClassLoader) {
         val type = Class.forName(HYPER_POPUP, false, loader)
         val container = type.getMethod("getContainerView")
@@ -232,7 +309,9 @@ internal object DynamicPopupMaterialHook {
         val group = frame as? ViewGroup ?: return false
         for (i in 0 until group.childCount) {
             val spring = group.getChildAt(i) as? ViewGroup ?: continue
-            if (spring.javaClass.name != SPRING_BACK) continue
+            val knownSpring = spring.javaClass.name == SPRING_BACK ||
+                runCatching { spring.resources.getResourceEntryName(spring.id) }.getOrNull() == "miuix_popupwidget_popup_anim_container"
+            if (!knownSpring) continue
             for (j in 0 until spring.childCount) {
                 if (spring.getChildAt(j) is ListView) return true
             }
@@ -240,15 +319,9 @@ internal object DynamicPopupMaterialHook {
         return false
     }
 
-    private fun isUnsupportedContactsMenu(view: View): Boolean =
-        HookRuntime.targetPackage == "com.android.contacts" &&
-            view.javaClass.name == SMOOTH_FRAME && isListPopup(view) &&
-            view.parent?.javaClass == android.widget.FrameLayout::class.java &&
-            view.parent?.parent?.javaClass?.name == "miuix.popupwidget.widget.PopupWindow\$ContainerView" &&
-            view.rootView.javaClass.simpleName == "PopupDecorView"
-
     /** Leave native surfaces untouched when the system denies backdrop sampling for this app. */
     private fun shouldIgnore(view: View): Boolean {
+        if (PopupLayoutBridge.sameActivityMenu(view)) return false
         if (view.javaClass.name != DIALOG_PANEL && !isListPopup(view)) return false
         deniedWindowBlur[view]?.let { return it }
         val whitelisted = runCatching {
@@ -260,6 +333,7 @@ internal object DynamicPopupMaterialHook {
     }
 
     internal fun owns(view: View): Boolean {
+        if(SheetMaterialOwner.owns(view)) return true
         var node: View? = view
         repeat(8) {
             val current = node ?: return false
@@ -272,8 +346,26 @@ internal object DynamicPopupMaterialHook {
         return false
     }
 
+    private fun reportRoute(view: View, mode: Int, route: String) {
+        if(!view.isAttachedToWindow || !PopupLayoutBridge.verifiedMenu(view)) return
+        val detail="$mode/$route"
+        if(reportedRoutes.put(view,detail)!=detail)
+            module.log(Log.DEBUG,TAG,"Popup material owner verified: mode=$mode route=$route")
+    }
+    internal fun releaseVerifiedMenu(view:View) { restoreBackground(view); reportedRoutes.remove(view); deniedWindowBlur.remove(view); nativeLiquidPopups.remove(view) }
     private fun applyBackground(view: View, refresh: Boolean = false) {
-        if (shouldIgnore(view)) {
+        // Independent MMS/Contacts menus are intentionally outside material adaptation.
+        // The OS rejected native backdrop access; same-Activity menu routes stay enabled.
+        if (PopupLayoutPolicy.leaveIndependentMenusNative(view.context.packageName) &&
+            view.rootView.javaClass.simpleName == "PopupDecorView") return
+        val config = palette.forContext(view.context)
+        val sameWindow=PopupLayoutBridge.sameActivityMenu(view)
+        val needsWindowBlur = config.mode == CARD_BACKGROUND_FROST || config.mode == CARD_BACKGROUND_SOFT_GLASS
+        val popupEnabled=config.enabledFor(HookRuntime.targetPackage,ComponentKeys.POPUP)
+        if(!popupEnabled) { reportRoute(view,config.mode,"scope-disabled"); restoreBackground(view);return }
+        if(PopupLayoutBridge.verifiedMenu(view) && !view.isAttachedToWindow)return
+        if (needsWindowBlur && shouldIgnore(view)) {
+            reportRoute(view,config.mode,"native-window-blur-denied")
             if (replacements.containsKey(view) || glass.containsKey(view) || frost.containsKey(view) ||
                 outlines.containsKey(view)) restoreBackground(view)
             return
@@ -285,20 +377,42 @@ internal object DynamicPopupMaterialHook {
         }
         if (!originals.containsKey(view)) originals[view] = null
         val original = originals[view]
-        val config = palette.forContext(view.context)
-        val popupEnabled = config.enabledFor(HookRuntime.targetPackage, ComponentKeys.POPUP)
+        if (popupEnabled && config.mode == CARD_BACKGROUND_LIQUID) nativeLiquidPopups[view] = Unit
+        else nativeLiquidPopups.remove(view)
         val wantsGlass = popupEnabled && config.mode == CARD_BACKGROUND_SOFT_GLASS
-        // The primary HyperPopupWindow menu cannot sample the backdrop on this Contacts build.
-        // Leave it native; the ClipLayout-hosted secondary menu retains its working glass.
-        if (!popupEnabled || isUnsupportedContactsMenu(view)) {
+        if (!popupEnabled ||
+            config.mode == CARD_BACKGROUND_LIQUID && (!view.isAttachedToWindow || !view.isHardwareAccelerated ||
+                LiquidBackdrops.source(view,allowHostOverlay=sameWindow) == null)) {
+            reportRoute(view,config.mode,if(!popupEnabled) "scope-disabled" else
+                if(config.mode==CARD_BACKGROUND_LIQUID) "native-no-approved-backdrop" else "native-fallback")
             restoreBackground(view)
             return
         }
-        if (current === previous && previous != null && !refresh && appliedPalettes[view] == config) {
-            if (glass[view] == true) {
-                if (previous.alpha != 255) previous.alpha = 255
-                return
+        if (config.mode == CARD_BACKGROUND_LIQUID) {
+            if (current is LiquidCardDrawable && current === previous && appliedPalettes[view] == config) return
+            restoreBackground(view)
+            val native = view.background
+            val night = view.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+            val params = if (night && !config.darkFollowsLight) config.darkLiquidGlass else config.lightLiquidGlass
+            val radius = DynamicPopupBackground.cornerRadius(native) ?: runCatching {
+                (view.javaClass.getMethod("getCornerRadius").invoke(view) as Number).toFloat()
+            }.getOrDefault(0f)
+            if (radius <= 0f && !view.clipToOutline) return // unknown shape: keep the OEM corner mask
+            val liquid = LiquidCardDrawable(view, params, radius,allowHostOverlay=sameWindow)
+            originals[view] = native
+            replacements[view] = liquid
+            appliedPalettes[view] = config
+            view.background = liquid
+            if (sameWindow) MenuGlassHandoff.nativeRole(view)?.let { role ->
+                nativeMenuLiquid.sync(view,config,true,0,module,role,liquidReady=true)
             }
+            reportRoute(view,config.mode,if(sameWindow) "same-activity-liquid" else "local-liquid")
+            return
+        }
+        (previous as? LiquidCardDrawable)?.dispose()
+        if (current === previous && previous != null && !refresh && appliedPalettes[view] == config) {
+            // MIUIX owns transient appearance/alpha during an anchor transfer.
+            if (glass[view] == true) return
             if (frost[view] == true) return
             if (!wantsGlass && config.mode != CARD_BACKGROUND_FROST) return
             if (!view.isAttachedToWindow || !view.isHardwareAccelerated) return
@@ -318,6 +432,7 @@ internal object DynamicPopupMaterialHook {
         replacements[view] = replacement
         appliedPalettes[view] = config
         view.background = replacement
+        if(config.mode==CARD_BACKGROUND_COLOR) reportRoute(view,config.mode,"solid")
         if (config.mode == CARD_BACKGROUND_FROST && view.isAttachedToWindow && view.isHardwareAccelerated) {
             val night = view.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
                 Configuration.UI_MODE_NIGHT_YES
@@ -328,6 +443,7 @@ internal object DynamicPopupMaterialHook {
                 )
             ) {
                 frost[view] = true
+                reportRoute(view,config.mode,if(sameWindow) "same-activity-frost" else "window-frost")
                 return
             }
             DynamicFrostDrawable.clearFromView(view)
@@ -343,7 +459,6 @@ internal object DynamicPopupMaterialHook {
                     view, color, params, view.resources.displayMetrics.density,
                 )
             ) {
-                replacement.alpha = 255
                 if (view.javaClass.name == SMOOTH_FRAME && isListPopup(view) &&
                     view.rootView.javaClass.simpleName == "PopupDecorView"
                 ) {
@@ -395,15 +510,18 @@ internal object DynamicPopupMaterialHook {
                 // transparent does not remove that opaque fill on MIUIX builds.
                 DynamicPopupBackground.clearFill(replacement)
                 glass[view] = true
+                reportRoute(view,config.mode,if(sameWindow) "same-activity-glass" else "window-glass")
                 return
             }
             DynamicSoftGlassDrawable.clearFromView(view)
             replacement.setTintList(null)
             glass[view] = false
+            reportRoute(view,config.mode,"native-glass-unavailable")
         }
     }
 
     private fun restoreBackground(view: View) {
+        nativeMenuLiquid.release(view)
         appliedPalettes.remove(view)
         if (glass.remove(view) != null) DynamicSoftGlassDrawable.clearFromView(view)
         if (frost.remove(view) != null) DynamicFrostDrawable.clearFromView(view)
@@ -414,6 +532,7 @@ internal object DynamicPopupMaterialHook {
             view.invalidateOutline()
         }
         val replacement = replacements.remove(view)
+        (replacement as? LiquidCardDrawable)?.dispose()
         if (replacement != null && view.background === replacement && originals.containsKey(view)) {
             view.background = originals[view]
         }

@@ -19,46 +19,14 @@ import com.ciallo.hyperbackground.hook.runtime.bridge.hookMethod
  * otherwise typing a query makes the opaque loading/mask layer cover the hooked wallpaper.
  */
 internal object SettingsSearchMaskOverride {
-    private const val SETTINGS_FRAGMENT = "com.android.settings.SettingsFragment"
-
     fun install(classLoader: ClassLoader) {
-        var installed = false
-
-        runCatching {
-            hookMethod(
-                SETTINGS_FRAGMENT,
-                classLoader,
-                "onInflateView",
-                LayoutInflater::class.java,
-                ViewGroup::class.java,
-                Bundle::class.java,
-            ) {
-                (result as? View)?.let(::clearLoadingMask)
-                clearFragmentMasks(thisObject)
-            }
-            installed = true
-        }.onFailure { error ->
-            HookRuntime.log("[HyperBackground] Settings search loading-mask hook unavailable: $error")
-        }
-
-        // Settings calls this again as the query/loading state changes. Re-clear after the
-        // framework has written its native background so every keystroke keeps the wallpaper.
-        runCatching {
-            hookMethod(
-                SETTINGS_FRAGMENT,
-                classLoader,
-                "setSearchMaskVisiable",
-                Boolean::class.javaPrimitiveType!!,
-            ) {
-                clearFragmentMasks(thisObject)
-            }
-            installed = true
-        }.onFailure { error ->
-            HookRuntime.log("[HyperBackground] Settings search window-mask hook unavailable: $error")
-        }
-
-        if (installed) {
-            HookRuntime.log("[HyperBackground] Settings search masks made transparent")
+        SettingsSurfaceResolver.home(classLoader) { owner ->
+            SettingsSurfaceResolver.search(owner, classLoader, { inflate ->
+                hookMethod(inflate) {
+                    (result as? View)?.let(::clearLoadingMask)
+                    clearFragmentMasks(thisObject)
+                }
+            }, { toggle -> hookMethod(toggle) { clearFragmentMasks(thisObject) } })
         }
     }
 

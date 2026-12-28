@@ -70,7 +70,7 @@ internal fun shouldSkipGlobal(activity: Activity): Boolean {
     }
 
     // 短信由独立的 mms 通道处理，global 一律跳过。
-    if (BackgroundContract.PACKAGE_MMS == packageName) {
+    if (BackgroundContract.PACKAGE_MMS == packageName || BackgroundContract.PACKAGE_CALENDAR == packageName) {
         return true
     }
 
@@ -228,6 +228,7 @@ private fun matchesHomeSettings(className: String?): Boolean {
 }
 
 private fun matchesSecurityCenterSettings(className: String?): Boolean {
+    if (com.ciallo.hyperbackground.hook.targets.securitycenter.home.SecurityHome.isHomeClass(className)) return true
     val n = className?.lowercase() ?: ""
     return n.contains(".settings.")
         || n.contains("setting")

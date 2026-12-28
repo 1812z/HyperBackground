@@ -17,6 +17,8 @@ import com.ciallo.hyperbackground.appearance.KEY_DARK_CARD_BACKGROUND_MODE
 import com.ciallo.hyperbackground.appearance.KEY_CARD_DARK_FOLLOWS_LIGHT
 import com.ciallo.hyperbackground.appearance.KEY_COMPONENT_GROUP_CARD
 import com.ciallo.hyperbackground.appearance.KEY_COMPONENT_POPUP
+import com.ciallo.hyperbackground.appearance.KEY_COMPONENT_BOTTOM_SHEET
+import com.ciallo.hyperbackground.appearance.KEY_COMPONENT_FLOATING_NAV_BAR
 import com.ciallo.hyperbackground.appearance.KEY_COMPONENT_STANDALONE_CARD
 import com.ciallo.hyperbackground.appearance.KEY_CUSTOM_CARD_ENABLED
 import com.ciallo.hyperbackground.appearance.KEY_DARK_CARD_BLUR
@@ -42,8 +44,11 @@ internal object DynamicCardBackgroundHook {
     private val preferenceKeys = setOf(
         KEY_CUSTOM_CARD_ENABLED, KEY_LIGHT_CARD_COLOR, KEY_DARK_CARD_COLOR, KEY_CARD_BACKGROUND_MODE, KEY_DARK_CARD_BACKGROUND_MODE,
         KEY_LIGHT_FROST_COLOR, KEY_DARK_FROST_COLOR, KEY_LIGHT_CARD_BLUR, KEY_DARK_CARD_BLUR,
+        com.ciallo.hyperbackground.appearance.KEY_CARD_CORNER_ENABLED, com.ciallo.hyperbackground.appearance.KEY_CARD_CORNER_RADIUS_DP,
+        com.ciallo.hyperbackground.appearance.KEY_LIGHT_LIQUID, com.ciallo.hyperbackground.appearance.KEY_DARK_LIQUID,
         KEY_LIGHT_SOFT_GLASS, KEY_DARK_SOFT_GLASS, KEY_CARD_DARK_FOLLOWS_LIGHT,
-        KEY_COMPONENT_GROUP_CARD, KEY_COMPONENT_STANDALONE_CARD, KEY_COMPONENT_POPUP,
+        com.ciallo.hyperbackground.appearance.KEY_PRESERVE_CARD_ACCENT,
+        KEY_COMPONENT_GROUP_CARD, KEY_COMPONENT_STANDALONE_CARD, KEY_COMPONENT_POPUP, KEY_COMPONENT_BOTTOM_SHEET, KEY_COMPONENT_FLOATING_NAV_BAR,
         KEY_APP_SCOPE_DISABLED, KEY_APP_COMPONENT_DISABLED,
     )
     private val handler by lazy { Handler(Looper.getMainLooper()) }
@@ -54,9 +59,23 @@ internal object DynamicCardBackgroundHook {
 
     private val refresh = Runnable {
         if (!MaterialHookDomains.card.isActive) return@Runnable
+        com.ciallo.hyperbackground.hook.materials.bar.FloatingNavMaterial.refresh()
         GroupCardHooks.refresh()
         StandaloneCardHooks.refresh()
+        if (HookRuntime.targetPackage == com.ciallo.hyperbackground.hook.targets.messaging.MmsVerificationCards.PACKAGE) com.ciallo.hyperbackground.hook.targets.messaging.MmsVerificationCards.refresh()
         CustomCardMaterials.refresh()
+        if (HookRuntime.targetPackage == com.ciallo.hyperbackground.hook.targets.clock.ClockAlarmPanel.PACKAGE)
+            com.ciallo.hyperbackground.hook.targets.clock.ClockAlarmPanel.refresh()
+        if (HookRuntime.targetPackage == com.ciallo.hyperbackground.hook.targets.phone.SimTileMaterials.PACKAGE) com.ciallo.hyperbackground.hook.targets.phone.SimTileMaterials.refresh()
+        if (HookRuntime.targetPackage == com.ciallo.hyperbackground.hook.targets.calculator.CalculatorMaterials.PACKAGE)
+            com.ciallo.hyperbackground.hook.targets.calculator.CalculatorMaterials.refresh()
+        if (HookRuntime.targetPackage == com.ciallo.hyperbackground.hook.targets.remote.RemotePanelMaterials.PACKAGE) com.ciallo.hyperbackground.hook.targets.remote.RemotePanelMaterials.refresh()
+        if (HookRuntime.targetPackage == com.ciallo.hyperbackground.hook.targets.filemanager.FileBrowseMaterials.PACKAGE) com.ciallo.hyperbackground.hook.targets.filemanager.FileBrowseMaterials.refresh()
+        if (HookRuntime.targetPackage == com.ciallo.hyperbackground.hook.targets.notes.NotesMaterials.PACKAGE) com.ciallo.hyperbackground.hook.targets.notes.NotesMaterials.refresh()
+        if (HookRuntime.targetPackage == com.ciallo.hyperbackground.background.config.BackgroundContract.PACKAGE_SECURITY_CENTER)
+            com.ciallo.hyperbackground.hook.targets.securitycenter.appmanager.SecurityManagerHeader.refresh()
+        if (HookRuntime.targetPackage == "com.android.calendar")
+            com.ciallo.hyperbackground.hook.targets.calendar.CalendarHooks.refreshMaterials()
     }
 
     // Keep a strong reference: SharedPreferences holds its listeners weakly.
@@ -81,11 +100,12 @@ internal object DynamicCardBackgroundHook {
         prefs: SharedPreferences,
         standalone: Boolean = true,
         groupHooks: Boolean = true,
+        initialPalette: DynamicMaterialPalette? = null,
     ) {
         module = value
         preferences?.unregisterOnSharedPreferenceChangeListener(preferenceListener)
         preferences = prefs
-        palette = DynamicMaterialPalette.read(prefs)
+        palette = initialPalette ?: DynamicMaterialPalette.read(prefs)
         prefs.registerOnSharedPreferenceChangeListener(preferenceListener)
         CustomCardMaterials.refresh()
         if (!groupHooks) {
@@ -117,6 +137,7 @@ internal object DynamicCardBackgroundHook {
         palette = DynamicMaterialPalette()
         listOf<() -> Unit>(
             CardTouchGlow::clear,
+            com.ciallo.hyperbackground.hook.materials.liquid.LiquidTouchObserver::clear,
             GroupCardHooks::clearForDisable,
             StandaloneCardHooks::clearForDisable,
             CustomCardMaterials::clearForDisable,

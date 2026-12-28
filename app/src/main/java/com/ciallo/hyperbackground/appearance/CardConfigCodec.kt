@@ -27,6 +27,10 @@ object CardConfigCodec {
                 put("backgroundMode", settings.cardBackgroundMode)
                 settings.darkCardBackgroundMode?.let { put("darkBackgroundMode", it) }
                 put("customEnabled", settings.customCardEnabled)
+                put("componentTopBarButton", settings.componentTopBarButton)
+                put("componentBottomSheet", settings.componentBottomSheet)
+                put("componentFloatingBar", settings.componentFloatingBar)
+                put("componentFloatingNavBar", settings.componentFloatingNavBar)
                 put("lightColor", encodeColor(settings.lightCardColor))
                 put("darkColor", encodeColor(settings.darkCardColor))
                 put("lightFrostColor", encodeColor(settings.lightFrostColor))
@@ -34,6 +38,10 @@ object CardConfigCodec {
                 put("lightBlur", settings.lightCardBlur)
                 put("darkBlur", settings.darkCardBlur)
                 put("darkFollowsLight", settings.cardDarkFollowsLight)
+                put("cornerEnabled", settings.cardCorners.enabled)
+                put("cornerRadiusDp", settings.cardCorners.normalized().radiusDp)
+                put("lightLiquidGlass", settings.lightLiquidGlass.encode())
+                put("darkLiquidGlass", settings.darkLiquidGlass.encode())
                 put("lightSoftGlass", encodeSoftGlass(settings.lightSoftGlass))
                 put("darkSoftGlass", encodeSoftGlass(settings.darkSoftGlass))
             },
@@ -44,7 +52,7 @@ object CardConfigCodec {
      * 解析剪贴板 JSON，返回仅带卡片字段的配置对象；
      * 标识 / 版本不匹配或缺少 card 时抛 [IllegalArgumentException]，由调用方提示导入失败。
      */
-    fun decode(raw: String): SettingsAppearanceSettings {
+    fun decode(raw: String, fallbackBottomSheet: Boolean = true, fallbackFloatingBar: Boolean = false, fallbackFloatingNavBar: Boolean = true, fallbackTopBarButton: Boolean = true): SettingsAppearanceSettings {
         val root = JSONObject(raw)
         require(root.optInt("version", -1) == VERSION && root.optString("type") == TYPE) {
             "unsupported card config"
@@ -53,8 +61,12 @@ object CardConfigCodec {
         val defaults = SettingsAppearanceSettings()
         return SettingsAppearanceSettings(
             cardBackgroundMode = card.optInt("backgroundMode", defaults.cardBackgroundMode),
-            darkCardBackgroundMode = card.optInt("darkBackgroundMode", Int.MIN_VALUE).takeIf { it in CARD_BACKGROUND_SYSTEM..CARD_BACKGROUND_SOFT_GLASS },
+            darkCardBackgroundMode = card.optInt("darkBackgroundMode", Int.MIN_VALUE).takeIf { it in CARD_BACKGROUND_SYSTEM..CARD_BACKGROUND_LIQUID },
             customCardEnabled = card.optBoolean("customEnabled", defaults.customCardEnabled),
+            componentTopBarButton = card.optBoolean("componentTopBarButton", fallbackTopBarButton),
+            componentBottomSheet = card.optBoolean("componentBottomSheet", fallbackBottomSheet),
+            componentFloatingBar = card.optBoolean("componentFloatingBar",fallbackFloatingBar),
+            componentFloatingNavBar = card.optBoolean("componentFloatingNavBar",fallbackFloatingNavBar),
             lightCardColor = decodeColor(card.optString("lightColor"), defaults.lightCardColor),
             darkCardColor = decodeColor(card.optString("darkColor"), defaults.darkCardColor),
             lightFrostColor = decodeColor(card.optString("lightFrostColor"), defaults.lightFrostColor),
@@ -62,6 +74,9 @@ object CardConfigCodec {
             lightCardBlur = card.optInt("lightBlur", defaults.lightCardBlur).coerceIn(0, 80),
             darkCardBlur = card.optInt("darkBlur", defaults.darkCardBlur).coerceIn(0, 80),
             cardDarkFollowsLight = card.optBoolean("darkFollowsLight", defaults.cardDarkFollowsLight),
+            cardCorners = CardCornerSettings(card.optBoolean("cornerEnabled", false), card.optInt("cornerRadiusDp", CardCornerSettings.DEFAULT_DP)).normalized(),
+            lightLiquidGlass = LiquidGlassParams.decode(card.optString("lightLiquidGlass")),
+            darkLiquidGlass = LiquidGlassParams.decode(card.optString("darkLiquidGlass")),
             lightSoftGlass = decodeSoftGlass(card.optJSONObject("lightSoftGlass")),
             darkSoftGlass = decodeSoftGlass(card.optJSONObject("darkSoftGlass")),
         )
@@ -72,9 +87,13 @@ object CardConfigCodec {
         target: SettingsAppearanceSettings,
         source: SettingsAppearanceSettings,
     ): SettingsAppearanceSettings = target.copy(
-        cardBackgroundMode = source.cardBackgroundMode.coerceIn(CARD_BACKGROUND_COLOR, CARD_BACKGROUND_SOFT_GLASS),
+        cardBackgroundMode = source.cardBackgroundMode.coerceIn(CARD_BACKGROUND_COLOR, CARD_BACKGROUND_LIQUID),
         customCardEnabled = source.customCardEnabled,
-        darkCardBackgroundMode = source.darkCardBackgroundMode?.takeIf { it in CARD_BACKGROUND_SYSTEM..CARD_BACKGROUND_SOFT_GLASS },
+        componentTopBarButton = source.componentTopBarButton,
+        componentBottomSheet = source.componentBottomSheet,
+        componentFloatingBar = source.componentFloatingBar,
+        componentFloatingNavBar = source.componentFloatingNavBar,
+        darkCardBackgroundMode = source.darkCardBackgroundMode?.takeIf { it in CARD_BACKGROUND_SYSTEM..CARD_BACKGROUND_LIQUID },
         lightCardColor = source.lightCardColor,
         darkCardColor = source.darkCardColor,
         lightFrostColor = source.lightFrostColor,
@@ -82,6 +101,9 @@ object CardConfigCodec {
         lightCardBlur = source.lightCardBlur,
         darkCardBlur = source.darkCardBlur,
         cardDarkFollowsLight = source.cardDarkFollowsLight,
+        cardCorners = source.cardCorners.normalized(),
+        lightLiquidGlass = source.lightLiquidGlass.normalized(),
+        darkLiquidGlass = source.darkLiquidGlass.normalized(),
         lightSoftGlass = source.lightSoftGlass,
         darkSoftGlass = source.darkSoftGlass,
     )

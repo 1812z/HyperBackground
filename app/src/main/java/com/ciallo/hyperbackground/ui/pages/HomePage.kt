@@ -100,7 +100,8 @@ private fun AppEntries(activity: MainActivity, open: (String) -> Unit) {
         listOf(
             Triple(BackgroundContract.PACKAGE_SETTINGS, R.string.nav_settings, FeatureRoutes.SETTINGS_APP),
             Triple(BackgroundContract.PACKAGE_CONTACTS, R.string.background_contacts, FeatureRoutes.CONTACTS_APP),
-            Triple(BackgroundContract.PACKAGE_MMS, R.string.background_mms, FeatureRoutes.SMS_APP)
+            Triple(BackgroundContract.PACKAGE_MMS, R.string.background_mms, FeatureRoutes.SMS_APP),
+            Triple(BackgroundContract.PACKAGE_CALENDAR, R.string.background_calendar, FeatureRoutes.CALENDAR_APP)
         ).forEach { (pkg, label, route) ->
             val icon = remember(pkg) {
                 runCatching { activity.packageManager.getApplicationIcon(pkg).toBitmap(112, 112).asImageBitmap() }.getOrNull()

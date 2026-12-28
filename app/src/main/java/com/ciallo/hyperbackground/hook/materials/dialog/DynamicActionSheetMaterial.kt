@@ -52,7 +52,7 @@ internal object DynamicActionSheetMaterial {
 
     fun update(view: View, sourcePalette: DynamicMaterialPalette) {
         val palette = sourcePalette.forContext(view.context)
-        val enabled = palette.enabledFor(HookRuntime.targetPackage, ComponentKeys.POPUP) &&
+        val enabled = palette.enabledFor(HookRuntime.targetPackage, ComponentKeys.BOTTOM_SHEET) &&
             palette.mode == CARD_BACKGROUND_SOFT_GLASS
         if (!enabled || !view.isAttachedToWindow || !view.isHardwareAccelerated) {
             restore(view)

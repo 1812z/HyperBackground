@@ -10,18 +10,13 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.content.res.Resources
 import android.graphics.drawable.Drawable
-import com.ciallo.hyperbackground.hook.runtime.bridge.getIntFieldOrNull
-import com.ciallo.hyperbackground.hook.runtime.bridge.getLongFieldOrNull
 import com.ciallo.hyperbackground.hook.runtime.bridge.hookMethod
 import com.ciallo.hyperbackground.hook.runtime.bridge.log
-import com.ciallo.hyperbackground.hook.runtime.bridge.setIntField
-import com.ciallo.hyperbackground.hook.runtime.bridge.setLongField
-import com.ciallo.hyperbackground.hook.runtime.bridge.setObjectField
 
 /**
  * 在 HyperOS 设置首页插入一条模块入口。
  *
- * 原理：hook `com.android.settings.MiuiSettings#updateHeaderList(List)`——厂商在这里构建完
+ * 原理：通过 DexKit 定位设置首页更新 Header 列表的方法——厂商在这里构建完
  * 首页 Header 列表后，我们往列表里插入一条指向模块 MainActivity 的 Header。图标不往系统设置包里
  * 塞资源，而是写一个占位资源 id（[FAKE_ICON_RES_ID]），再用 `Resources.getDrawable` hook 把这个 id
  * 换成模块自己的应用图标。
@@ -31,9 +26,6 @@ import com.ciallo.hyperbackground.hook.runtime.bridge.setObjectField
  */
 object SettingsHomeEntryHook {
     private const val HEADER_HOST_CLASS = "com.android.settings.MiuiSettings"
-    private const val HEADER_CLASS =
-        "com.android.settingslib.miuisettings.preference.PreferenceActivity\$Header"
-
     /** 模块条目的 Header id，取 "hyprbg" 的 ASCII，避免与系统 Header id 冲突。 */
     private const val HEADER_ID = 0x687970726267L
 
@@ -49,12 +41,6 @@ object SettingsHomeEntryHook {
      */
     private const val FAKE_ICON_RES_ID = 0x7e00b401
 
-    private const val FIELD_ID = "id"
-    private const val FIELD_TITLE = "title"
-    private const val FIELD_ICON_RES = "iconRes"
-    private const val FIELD_INTENT = "intent"
-    private const val FIELD_GROUP_ID = "groupId"
-
     // 插入位置锚点条目：顶部=「我的设备」之后，中部=桌面设置之后，底部=应用定时/特殊功能之后。
     private val ANCHORS_TOP = arrayOf("my_device")
     private val ANCHORS_MIDDLE = arrayOf("launcher_settings")
@@ -67,11 +53,15 @@ object SettingsHomeEntryHook {
     fun install(classLoader: ClassLoader) {
         try {
             installIconHook()
-            hookMethod(HEADER_HOST_CLASS, classLoader, "updateHeaderList", List::class.java) {
-                val activity = thisObject as? Activity ?: return@hookMethod
-                val headers = args.getOrNull(0) as? MutableList<Any> ?: return@hookMethod
-                runCatching { insertEntry(activity, classLoader, headers) }
-                    .onFailure { log("[HyperBackground] settings entry insert failed: $it") }
+            val host = Class.forName(HEADER_HOST_CLASS, false, classLoader)
+            SettingsHeaderBinding.install(host, classLoader) { binding ->
+                hookMethod(binding.update) {
+                    val activity = thisObject as? Activity ?: return@hookMethod
+                    val headers = args.getOrNull(0) as? MutableList<Any> ?: return@hookMethod
+                    if (headers.any { !binding.model.isInstance(it) }) return@hookMethod
+                    runCatching { insertEntry(activity, binding, headers) }
+                        .onFailure { log("[HyperBackground] settings entry insert failed: $it") }
+                }
             }
         } catch (error: Throwable) {
             log("[HyperBackground] Could not hook settings home entry: $error")
@@ -79,24 +69,24 @@ object SettingsHomeEntryHook {
         }
     }
 
-    private fun insertEntry(activity: Activity, classLoader: ClassLoader, headers: MutableList<Any>) {
+    private fun insertEntry(activity: Activity, binding: SettingsHeaderBinding, headers: MutableList<Any>) {
         val prefs = HookRuntime.preferences()
         if (!prefs.getBoolean(BackgroundContract.UI_SETTINGS_ENTRY_ENABLED, true)) return
         // 幂等保护：列表重建后 id 不会残留，这里只是防止同一列表被重复插入。
-        if (headers.any { it.headerId() == HEADER_ID }) return
+        if (headers.any { binding.id.getLong(it) == HEADER_ID }) return
 
         val context: Context = activity.baseContext ?: activity
-        val headerClass = Class.forName(HEADER_CLASS, false, classLoader)
+        val headerClass = binding.model
         val header = headerClass.getDeclaredConstructor().apply { isAccessible = true }.newInstance()
-        header.setLongField(FIELD_ID, HEADER_ID)
-        header.setObjectField(FIELD_TITLE, moduleLabel(context))
-        header.setIntField(FIELD_ICON_RES, FAKE_ICON_RES_ID)
-        header.setObjectField(FIELD_INTENT, launchIntent())
+        binding.id.setLong(header, HEADER_ID)
+        binding.title.set(header, moduleLabel(context))
+        binding.icon.setInt(header, FAKE_ICON_RES_ID)
+        binding.intent.set(header, launchIntent())
         prepareModuleIcon(context)
 
-        val position = findInsertPosition(prefs, context, headers).coerceIn(0, headers.size)
+        val position = findInsertPosition(prefs, context, headers, binding).coerceIn(0, headers.size)
         if (prefs.getBoolean(BackgroundContract.UI_SETTINGS_ENTRY_SAME_GROUP, true)) {
-            inheritAdjacentGroupId(headers, header, position)
+            if (headers.isNotEmpty()) binding.group.setInt(header, binding.group.getInt(headers[if (position > 0) position - 1 else 0]))
         }
         headers.add(position, header)
     }
@@ -118,6 +108,7 @@ object SettingsHomeEntryHook {
         prefs: SharedPreferences,
         context: Context,
         headers: List<Any>,
+        binding: SettingsHeaderBinding,
     ): Int {
         val anchorNames = when (
             prefs.getString(
@@ -137,21 +128,10 @@ object SettingsHomeEntryHook {
             .toSet()
         if (anchors.isNotEmpty()) {
             headers.forEachIndexed { index, header ->
-                if (header.headerId() in anchors) return index + 1
+                if (binding.id.getLong(header) in anchors) return index + 1
             }
         }
         return if (headers.size > 25) 25 else headers.size
-    }
-
-    /** Header 的 id 字段（long），字段缺失时用 [Long.MIN_VALUE] 兜底以便安全参与比较。 */
-    private fun Any.headerId(): Long = getLongFieldOrNull(FIELD_ID) ?: Long.MIN_VALUE
-
-    /** 同组：继承插入位置前一条 Header 的 groupId，让入口落在同一张卡片里而不是新起一组。 */
-    private fun inheritAdjacentGroupId(headers: List<Any>, header: Any, position: Int) {
-        if (headers.isEmpty()) return
-        val neighbour = headers[if (position > 0) position - 1 else 0]
-        val groupId = neighbour.getIntFieldOrNull(FIELD_GROUP_ID) ?: return
-        header.setIntField(FIELD_GROUP_ID, groupId)
     }
 
     /**

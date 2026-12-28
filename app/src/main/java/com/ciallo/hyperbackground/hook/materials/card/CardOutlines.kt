@@ -1,6 +1,10 @@
 package com.ciallo.hyperbackground.hook.materials.card
 
 import android.graphics.Color
+import com.ciallo.hyperbackground.appearance.CardCornerSettings
+import com.ciallo.hyperbackground.appearance.CARD_BACKGROUND_SOFT_GLASS
+import com.ciallo.hyperbackground.appearance.CARD_BACKGROUND_LIQUID
+import com.ciallo.hyperbackground.hook.materials.card.DynamicCardBackgroundHook.palette
 import android.graphics.Outline
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -57,8 +61,22 @@ internal object CardOutlines {
         }
     }
 
+    // A native accent lease keeps the host's own state-list geometry and restores its colors.
+    // Do not replace that outline or shrink a mask without also owning its native state draws.
+    internal fun materialCardRadius(view: View, state: StandaloneState): Float? {
+        val native = originalCardRadius(view, state.original) ?: return null
+        val colors = palette.forContext(view.context)
+        if (state.nativeAccent != null || colors.mode !in intArrayOf(CARD_BACKGROUND_SOFT_GLASS, CARD_BACKGROUND_LIQUID)) return native
+        return requestedRadius(view, native, colors.cardCorners)
+    }
+
+    internal fun requestedRadius(view: View, native: Float, settings: CardCornerSettings): Float {
+        if (!settings.enabled) return native
+        return settings.normalized().radiusDp * view.resources.displayMetrics.density
+    }
+
     internal fun installCardOutline(view: View, state: StandaloneState) {
-        val radius = originalCardRadius(view, state.original) ?: return
+        val radius = materialCardRadius(view, state) ?: return
         if (!state.outlineInstalled) {
             state.outlineProvider = view.outlineProvider
             state.outlineInstalled = true
@@ -78,11 +96,12 @@ internal object CardOutlines {
                 state.appliedForeground = rounded
             }
         }
-        setCardOutline(view, radius, state.outlineListener) { state.outlineListener = it }
+        val inset = com.ciallo.hyperbackground.hook.targets.securitycenter.home.SecurityHome.featureInsets(view, state.original)
+        setCardOutline(view, radius, state.outlineListener, inset) { state.outlineListener = it }
     }
 
     internal fun installCardOutline(view: View, spec: CustomCardSpec, radius: Float) {
-        if (radius <= 0f) return
+        if (radius < 0f) return
         if (!spec.outlineInstalled) {
             spec.outlineProvider = view.outlineProvider
             spec.originalClipping = view.clipToOutline
@@ -93,12 +112,15 @@ internal object CardOutlines {
 
     private fun setCardOutline(
         view: View, radius: Float, previous: View.OnLayoutChangeListener?,
+        inset: android.graphics.Rect? = null,
         saveListener: (View.OnLayoutChangeListener) -> Unit,
     ) {
         previous?.let(view::removeOnLayoutChangeListener)
         view.outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(v: View, outline: Outline) {
-                outline.setRoundRect(0, 0, v.width, v.height, radius)
+                val top = (inset?.top ?: 0).coerceAtMost(v.height)
+                  val bottom = (v.height - (inset?.bottom ?: 0)).coerceAtLeast(top)
+                  outline.setRoundRect(0, top, v.width, bottom, radius.coerceAtMost(minOf(v.width, bottom-top).coerceAtLeast(0) / 2f))
             }
         }
         view.clipToOutline = true
@@ -109,7 +131,9 @@ internal object CardOutlines {
                 val node = View::class.java.getDeclaredField("mRenderNode")
                     .apply { isAccessible = true }.get(view) as android.graphics.RenderNode
                 node.setOutline(Outline().apply {
-                    setRoundRect(0, 0, view.width, view.height, radius)
+                    val top=(inset?.top ?: 0).coerceAtMost(view.height)
+                      val bottom=(view.height-(inset?.bottom ?: 0)).coerceAtLeast(top)
+                      setRoundRect(0, top, view.width, bottom, radius.coerceAtMost(minOf(view.width, bottom-top).coerceAtLeast(0) / 2f))
                     alpha = 1f
                 })
                 node.setClipToOutline(true)

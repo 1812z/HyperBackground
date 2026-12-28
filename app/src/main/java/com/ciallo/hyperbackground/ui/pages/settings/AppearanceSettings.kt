@@ -1,5 +1,6 @@
 package com.ciallo.hyperbackground.ui.pages.settings
 
+import com.ciallo.hyperbackground.ui.components.BackgroundSourceSettings
 import com.ciallo.hyperbackground.ui.components.PreferenceVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -100,7 +101,7 @@ internal fun ModuleAppearanceCard(
                     showColorDialog = false
                 },
             )
-            BackgroundPickerPreference(activity = activity)
+            BackgroundSourceSettings(activity = activity)
             var cardOpacity by remember(activity.cardOpacity) { mutableFloatStateOf(activity.cardOpacity * 100f) }
             SliderPreference(
                 label = stringResource(R.string.card_opacity),

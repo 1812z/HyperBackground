@@ -15,11 +15,13 @@ internal fun featureIcon(@StringRes label: Int): ImageVector = when (label) {
     R.string.bottom_gradient -> MiuixIcons.Symbol.Layers.imageVector
     R.string.feature_color_adjustment -> MiuixIcons.Symbol.Tune.imageVector
     R.string.settings_card_background -> MiuixIcons.Symbol.Theme.imageVector
+    R.string.card_customization_title -> MiuixIcons.Symbol.Tune.imageVector
     R.string.app_scope_title -> MiuixIcons.Symbol.GridView.imageVector
     R.string.nav_settings -> MiuixIcons.Symbol.Settings.imageVector
     R.string.background_home -> MiuixIcons.Symbol.HomeScreen.imageVector
     R.string.background_contacts -> MiuixIcons.Symbol.Contacts.imageVector
     R.string.background_mms -> MiuixIcons.Symbol.Community.imageVector
+    R.string.background_calendar -> MiuixIcons.Symbol.Date.imageVector
     R.string.device_card_title -> MiuixIcons.Symbol.ScreenMirroring.imageVector
     R.string.device_info_title -> MiuixIcons.Symbol.Info.imageVector
     R.string.component_scope_title -> MiuixIcons.Symbol.GridView.imageVector
@@ -46,8 +48,8 @@ internal fun featureIcon(@StringRes label: Int): ImageVector = when (label) {
     R.string.device_info_enable -> MiuixIcons.Symbol.Info.imageVector
     R.string.component_group_card -> MiuixIcons.Symbol.GridView.imageVector
     R.string.component_standalone_card -> MiuixIcons.Symbol.Layers.imageVector
-    R.string.component_popup -> MiuixIcons.Symbol.AddWindow.imageVector
-    R.string.component_floating_bar -> MiuixIcons.Symbol.Sidebar.imageVector
+    R.string.component_popup, R.string.component_bottom_sheet -> MiuixIcons.Symbol.AddWindow.imageVector
+    R.string.component_floating_bar, R.string.component_floating_nav_bar -> MiuixIcons.Symbol.Sidebar.imageVector
     R.string.component_search -> MiuixIcons.Symbol.Search.imageVector
     R.string.component_top_bar_button -> MiuixIcons.Symbol.Tune.imageVector
     R.string.top_button_background -> MiuixIcons.Symbol.Theme.imageVector

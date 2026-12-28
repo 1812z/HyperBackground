@@ -1,9 +1,11 @@
 package com.ciallo.hyperbackground.hook.background.rotation
 
-import com.ciallo.hyperbackground.hook.background.config.HookBackgroundSource
+import com.ciallo.hyperbackground.background.config.BackgroundSources
+import com.ciallo.hyperbackground.background.config.BackgroundSourceMode
 
 import com.ciallo.hyperbackground.background.config.BackgroundContract
 import com.ciallo.hyperbackground.hook.runtime.HookRuntime
+import com.ciallo.hyperbackground.hook.background.globalWallpaperAllowedFor
 import com.ciallo.hyperbackground.hook.background.hasGlobalBackground
 import com.ciallo.hyperbackground.hook.background.usesGlobalBackground
 import com.ciallo.hyperbackground.BuildConfig
@@ -36,31 +38,21 @@ object PageRandomRefreshHook {
     fun requestContacts(activity: Activity) =
         request(activity, activity, BackgroundContract.CONTACTS)
 
+    fun requestCalendar(activity: Activity) {
+        if (activity.packageName == BackgroundContract.PACKAGE_CALENDAR && globalWallpaperAllowedFor(activity.packageName)) {
+            request(activity, activity, BackgroundContract.CALENDAR)
+        }
+    }
+
     fun requestMmsHome(activity: Activity) =
         request(activity, activity, BackgroundContract.MMS)
 
-    fun requestMmsChat(activity: Activity) {
-        if (!pageModeEnabled()) return
-        val selectedSlots = runCatching {
-            HookRuntime.preferences().getStringSet(
-                BackgroundContract.UI_RANDOM_BG_SLOTS,
-                emptySet(),
-            )
-        }.getOrNull().orEmpty()
-        val displayedSlot = if (
-            BackgroundContract.MMS_CHAT in selectedSlots ||
-            HookBackgroundSource.query(activity, BackgroundContract.MMS_CHAT).exists
-        ) {
-            BackgroundContract.MMS_CHAT
-        } else {
-            BackgroundContract.MMS
-        }
-        request(activity, activity, displayedSlot)
-    }
+    fun requestMmsChat(activity: Activity) = request(activity, activity, BackgroundContract.MMS_CHAT)
 
     fun requestGlobal(activity: Activity) {
         if (activity.packageName == BackgroundContract.PACKAGE_CONTACTS ||
             activity.packageName == BackgroundContract.PACKAGE_MMS ||
+            activity.packageName == BackgroundContract.PACKAGE_CALENDAR ||
             activity.javaClass.name == "com.android.settings.MiuiSettings"
         ) return
         request(activity, activity, BackgroundContract.GLOBAL) {
@@ -75,15 +67,8 @@ object PageRandomRefreshHook {
         slot: String,
         eligibility: () -> Boolean = { true },
     ) {
-        val prefs = HookRuntime.preferences()
-        val appSlot = BackgroundContract.appSlot(context.packageName)
-        val targetSlot = when {
-            prefs.getBoolean(BackgroundContract.UNIFIED, false) -> BackgroundContract.GLOBAL
-            slot == BackgroundContract.GLOBAL && BackgroundContract.isAppSlot(appSlot) &&
-                appSlot in prefs.getStringSet(BackgroundContract.UI_RANDOM_BG_SLOTS, emptySet()).orEmpty() -> appSlot
-            else -> slot
-        }
-        if (!canRequest(targetSlot)) return
+        val requested = BackgroundSources.requestSlot(context.packageName, slot)
+        val owner = rotationOwner(requested) ?: return
         val now = SystemClock.uptimeMillis()
         synchronized(requestStamps) {
             val previous = requestStamps[target]
@@ -91,34 +76,18 @@ object PageRandomRefreshHook {
             requestStamps[target] = RequestStamp(slot, now)
         }
         val task = Runnable {
-            if (canRequest(targetSlot) && (BackgroundContract.isAppSlot(targetSlot) || eligibility())) sendRequest(context, targetSlot)
+            if (!context.isFinishing && !context.isDestroyed && rotationOwner(requested) == owner && eligibility()) sendRequest(context, owner)
         }
         val decor = runCatching { context.window.decorView }.getOrNull()
         if (decor == null || !decor.postDelayed(task, REQUEST_DELAY_MS)) task.run()
     }
 
-    private fun pageModeEnabled(): Boolean {
-        val prefs = runCatching { HookRuntime.preferences() }.getOrNull() ?: return false
-        return prefs.getBoolean(BackgroundContract.UI_RANDOM_BG_ENABLED, false) &&
-            prefs.getInt(
-                BackgroundContract.UI_RANDOM_BG_MODE,
-                BackgroundContract.RANDOM_BG_MODE_MANUAL,
-            ) == BackgroundContract.RANDOM_BG_MODE_PAGE
-    }
-
-    private fun canRequest(slot: String): Boolean {
-        val prefs = runCatching { HookRuntime.preferences() }.getOrNull() ?: return false
-        if (!prefs.getBoolean(BackgroundContract.UI_RANDOM_BG_ENABLED, false)) return false
-        if (prefs.getInt(
-                BackgroundContract.UI_RANDOM_BG_MODE,
-                BackgroundContract.RANDOM_BG_MODE_MANUAL,
-            ) != BackgroundContract.RANDOM_BG_MODE_PAGE
-        ) return false
-        val enabledSlots = prefs.getStringSet(BackgroundContract.UI_RANDOM_BG_SLOTS, emptySet())
-            ?: emptySet()
-        val pinnedSlots = prefs.getStringSet(BackgroundContract.UI_RANDOM_BG_PINNED, emptySet())
-            ?: emptySet()
-        return slot in enabledSlots && slot !in pinnedSlots
+    private fun rotationOwner(slot: String): String? {
+        val prefs = runCatching { HookRuntime.preferences() }.getOrNull() ?: return null
+        if (prefs.getInt(BackgroundContract.UI_RANDOM_BG_MODE, BackgroundContract.RANDOM_BG_MODE_MANUAL)
+            != BackgroundContract.RANDOM_BG_MODE_PAGE) return null
+        val choice = BackgroundSources.resolve(prefs, slot)
+        return choice.owner.takeIf { choice.mode == BackgroundSourceMode.RANDOM && !BackgroundSources.frozen(prefs, it) }
     }
 
     private fun sendRequest(context: Context, slot: String) {

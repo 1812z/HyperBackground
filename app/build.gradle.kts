@@ -39,7 +39,7 @@ android {
 
     }
 
-    androidResources { localeFilters += listOf("en", "zh-rCN", "ja", "ru", "tr", "ar", "pt-rBR") }
+    androidResources { localeFilters += listOf("en", "zh-rCN") }
 
     buildFeatures {
         compose = true
