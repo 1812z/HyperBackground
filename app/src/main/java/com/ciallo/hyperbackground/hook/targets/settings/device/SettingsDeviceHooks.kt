@@ -8,6 +8,7 @@ import com.ciallo.hyperbackground.hook.targets.settings.appearance.SettingsAppea
 import com.ciallo.hyperbackground.hook.targets.settings.appearance.SettingsAppearanceSources
 
 import com.ciallo.hyperbackground.hook.targets.settings.SettingsSurfaceResolver
+import com.ciallo.hyperbackground.hook.targets.settings.DeviceHookPolicy
 import android.content.SharedPreferences
 import android.app.Activity
 import android.content.Context
@@ -31,15 +32,19 @@ internal class SettingsDeviceHooks(private val module: XposedModule) {
         SettingsAppearanceSources.initialize(appearancePreferences)
         val preferences = module.getRemotePreferences(DEVICE_PROFILE_PREFERENCES)
         runCatching {
-            installCardBindingHook(param.defaultClassLoader, preferences)
-            installDirectDetailHooks(param.defaultClassLoader, preferences)
-            installAppearanceHooks(param.defaultClassLoader)
-            installPersistentLogoHooks()
-            installLogoResourceHooks()
-            // 停用：设置页字体强制色与本项目原有 TextColorOverride 完全重复且同 hook TextView.setTextColor，
-            // 两者并行会互相覆盖。字体色统一交给 TextColorOverride 管理，函数体保留以便回退。
-            // installPersistentTextColorHooks()
-            module.log(Log.INFO, TAG, "Installed Settings device-profile hooks")
+            val loader = param.defaultClassLoader
+            installAppearanceHooks(loader)
+            DeviceHookPolicy.whenEnabled(preferences, { it.getBoolean("profile_enabled", false) }) {
+                installCardBindingHook(loader, preferences)
+                installDirectDetailHooks(loader, preferences)
+            }
+            DeviceHookPolicy.whenEnabled(appearancePreferences, DeviceHookPolicy::appearance) {
+                installDeviceAppearanceHooks(loader)
+            }
+            DeviceHookPolicy.whenEnabled(appearancePreferences, DeviceHookPolicy::logo) {
+                installPersistentLogoHooks()
+                installLogoResourceHooks()
+            }
         }.onFailure { error ->
             module.log(Log.ERROR, TAG, "Could not install Settings device-profile hooks", error)
         }
@@ -152,7 +157,7 @@ internal class SettingsDeviceHooks(private val module: XposedModule) {
     }
 
     private fun installAppearanceHooks(classLoader: ClassLoader) {
-        installActivityAppearanceHooks(classLoader)
+        installActivityAppearanceHooks(classLoader, listOf(MIUI_SETTINGS))
         runCatching {
             val home = classLoader.loadClass(MIUI_SETTINGS)
             hookLifecycle(home, "home", after = { target ->
@@ -180,6 +185,10 @@ internal class SettingsDeviceHooks(private val module: XposedModule) {
             }
         }
 
+    }
+
+    private fun installDeviceAppearanceHooks(classLoader: ClassLoader) {
+        installActivityAppearanceHooks(classLoader, listOf(SUB_SETTINGS, MY_DEVICE_INFO_ACTIVITY))
         SettingsSurfaceResolver.device(classLoader) { device ->
             SettingsSurfaceResolver.shaders(device, classLoader, { method ->
                 module.hook(method).setExceptionMode(ExceptionMode.PROTECTIVE).setId("settings-appearance:device-shader")
@@ -216,8 +225,7 @@ internal class SettingsDeviceHooks(private val module: XposedModule) {
         }
     }
 
-    private fun installActivityAppearanceHooks(classLoader: ClassLoader) {
-        val activityTypes = listOf(MIUI_SETTINGS, SUB_SETTINGS, MY_DEVICE_INFO_ACTIVITY)
+    private fun installActivityAppearanceHooks(classLoader: ClassLoader, activityTypes: List<String>) {
         activityTypes.forEach { className ->
             runCatching {
                 val type = classLoader.loadClass(className)

@@ -150,7 +150,7 @@ internal object DynamicBottomGradientHook {
             }
             if (layout != null) {
                 VerifiedMethodCache.resolve("bottom-split-v3", type, loader,
-                    shape, { domain.isCurrent(epoch) }, { discoverSplit(type, loader) }, ::bind)
+                    shape, { domain.isCurrent(epoch) }, { discoverSplit(type, loader) }, ::bind, cacheMiss = true)
             }
         }
         // Domain reconciliation owns scope and on/off preferences. Only slider changes need an

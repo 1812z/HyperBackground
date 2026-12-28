@@ -13,7 +13,7 @@ import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.Executors
 
-/** Only semantic successes go to the host's disposable cache. No DEX parsing or waiting on UI. */
+/** Verified results and opt-in bounded misses go to the host's disposable cache. No DEX parsing or waiting on UI. */
 internal object VerifiedMethodCache {
     private val main by lazy { Handler(Looper.getMainLooper()) }
     private val worker by lazy { Executors.newSingleThreadExecutor { action ->
@@ -47,6 +47,11 @@ internal object VerifiedMethodCache {
     fun resolve(
         key: String, owner: Class<*>, loader: ClassLoader, shape: VerifiedMethodShape,
         current: () -> Boolean, discover: () -> VerifiedMembers?, install: (VerifiedMembers) -> Unit,
+    ) = resolve(key, owner, loader, shape, current, discover, install, cacheMiss = false)
+
+    fun resolve(
+        key: String, owner: Class<*>, loader: ClassLoader, shape: VerifiedMethodShape,
+        current: () -> Boolean, discover: () -> VerifiedMembers?, install: (VerifiedMembers) -> Unit, cacheMiss: Boolean,
     ) {
         if (!current() || runCatching { Class.forName(owner.name, false, loader) }.getOrNull() !== owner) return
         val start = StartupTiming.start()
@@ -62,12 +67,22 @@ internal object VerifiedMethodCache {
             }
         }
         if (record != null && id != null) {
+            var negative = false
             val found = runCatching {
                 DataInputStream(record.openRead()).use { input ->
                     if (input.readUTF() != id.fingerprint || input.readUTF() != owner.name) return@use null
-                    shape.resolve(input.readUTF(), input.readUTF())
+                    val method = input.readUTF()
+                    if (method.isEmpty()) {
+                        negative = cacheMiss && System.currentTimeMillis() - input.readLong() in 0L until 86_400_000L
+                        return@use null
+                    }
+                    shape.resolve(method, input.readUTF())
                 }
             }.getOrNull()
+            if (negative) {
+                StartupTiming.finish("resolver/$key/negative_hit", start)
+                return
+            }
             if (found != null) {
                 StartupTiming.finish("resolver/$key/cache_hit", start)
                 deliver(found)
@@ -78,18 +93,26 @@ internal object VerifiedMethodCache {
         worker.execute {
             if (!current()) return@execute
             val clock = StartupTiming.start()
-            val result = runCatching { discover() }.getOrNull()?.takeIf {
+            val attempt = runCatching { discover() }
+            val result = attempt.getOrNull()?.takeIf {
                 it.method.declaringClass === owner && (it.field == null || it.field.declaringClass === owner)
             }?.let { shape.resolve(it.method.name, it.field?.name.orEmpty()) }
             StartupTiming.finish("resolver/$key/" + if (result == null) "unresolved" else "discovered", clock)
-            if (result == null || !current()) return@execute
+            if (!current() || (result == null && (!cacheMiss || attempt.isFailure || attempt.getOrNull() != null))) return@execute
             if (id != null && record != null) runCatching {
                 id.dir.mkdirs()
                 val stream = record.startWrite()
                 try {
                     DataOutputStream(stream).apply {
                         writeUTF(id.fingerprint); writeUTF(owner.name)
-                        writeUTF(result.method.name); writeUTF(result.field?.name.orEmpty()); flush()
+                        if (result == null) {
+                            writeUTF("")
+                            writeLong(System.currentTimeMillis())
+                        } else {
+                            writeUTF(result.method.name)
+                            writeUTF(result.field?.name.orEmpty())
+                        }
+                        flush()
                     }
                     record.finishWrite(stream)
                 } catch (failure: Throwable) {
@@ -97,7 +120,7 @@ internal object VerifiedMethodCache {
                     throw failure
                 }
             }
-            main.post { deliver(result) }
+            if (result != null) main.post { deliver(result) }
         }
     }
 

@@ -28,9 +28,11 @@ internal object SettingsHooks {
         SettingsSearchMaskOverride.install(classLoader)
         hookHomeActivity(classLoader)
         SettingsSurfaceResolver.home(classLoader, ::hookHomeFragment)
-        SettingsSurfaceResolver.device(classLoader) { owner ->
-            SettingsSurfaceResolver.resolveController(owner, classLoader)
-            hookDeviceFragment(owner, classLoader)
+        DeviceHookPolicy.whenEnabled(HookRuntime.preferences(), DeviceHookPolicy::background) {
+            SettingsSurfaceResolver.device(classLoader) { owner ->
+                SettingsSurfaceResolver.resolveController(owner, classLoader)
+                hookDeviceFragment(owner, classLoader)
+            }
         }
         hookApplicationPreload()
     }
@@ -82,7 +84,7 @@ internal object SettingsHooks {
         try {
             SettingsSurfaceResolver.shaders(owner, classLoader, { method ->
                 hookMethod(method, before = { if (shouldSuppressDeviceShader(thisObject)) setResult(null) })
-            }, { method -> hookMethod(method) { applyDevice(thisObject) } })
+            }, { method -> hookMethod(method) { if (DeviceHookPolicy.background(HookRuntime.preferences())) applyDevice(thisObject) } })
 
             hookMethod(
                 owner,
@@ -91,6 +93,11 @@ internal object SettingsHooks {
                 Bundle::class.java
             ) {
                 val a = thisObject!!.callMethod("getActivity")
+                if (!DeviceHookPolicy.background(HookRuntime.preferences())) {
+                    destroyDevice(thisObject)
+                    if (a is Activity) leaveDevice(a)
+                    return@hookMethod
+                }
                 if (a is Activity) enterDevice(a)
                 applyDevice(thisObject)
             }
@@ -99,6 +106,11 @@ internal object SettingsHooks {
             hookMethod(owner, "onResume") {
                 val fragment = thisObject ?: return@hookMethod
                 val a = fragment.callMethod("getActivity")
+                if (!DeviceHookPolicy.background(HookRuntime.preferences())) {
+                    destroyDevice(thisObject)
+                    if (a is Activity) leaveDevice(a)
+                    return@hookMethod
+                }
                 if (a is Activity) enterDevice(a)
                 applyDevice(fragment)
                 if (a is Activity) PageRandomRefreshHook.requestDevice(a, fragment)
@@ -129,7 +141,7 @@ internal object SettingsHooks {
                 val context = app as Context
                 val prefs = HookRuntime.remotePreferences(SETTINGS_APPEARANCE_PREFERENCES)
                     ?: return@hookMethod
-                if (!prefs.getBoolean("device_background_preload", false)) return@hookMethod
+                if (!DeviceHookPolicy.background(prefs) || !prefs.getBoolean("device_background_preload", false)) return@hookMethod
                 Thread {
                     runCatching {
                         val source = HookBackgroundSource.query(context, BackgroundContract.DEVICE)

@@ -4,6 +4,7 @@ import com.ciallo.hyperbackground.background.config.BackgroundContract
 import com.ciallo.hyperbackground.background.config.BackgroundModes
 
 import android.content.SharedPreferences
+import com.ciallo.hyperbackground.hook.targets.settings.DeviceHookPolicy
 import com.ciallo.hyperbackground.appearance.*
 import com.ciallo.hyperbackground.background.config.missingLegacyPreferences
 import java.lang.reflect.Proxy
@@ -25,6 +26,44 @@ class BackgroundConfigurationTest {
             else -> error("Unexpected preference access: ${method.name}")
         }
     } as SharedPreferences
+
+    @Test fun deviceHooksRespectIndependentSettings() {
+        val off = prefs(emptyMap())
+        assertFalse(DeviceHookPolicy.background(off))
+        assertFalse(DeviceHookPolicy.appearance(off))
+        assertFalse(DeviceHookPolicy.logo(off))
+        val custom = mapOf("background_source:device" to "CUSTOM")
+        assertTrue(DeviceHookPolicy.background(prefs(custom)))
+        assertFalse(DeviceHookPolicy.background(prefs(custom + (c.UNIFIED to true))))
+        assertTrue(DeviceHookPolicy.background(prefs(mapOf("background_source:device" to "RANDOM"))))
+        assertTrue(DeviceHookPolicy.appearance(prefs(mapOf("device_interface_style" to 1))))
+        assertTrue(DeviceHookPolicy.appearance(prefs(mapOf("device_enabled" to true))))
+        assertTrue(DeviceHookPolicy.logo(prefs(mapOf("logo_mode" to 1))))
+    }
+
+    @Test fun deviceHooksInstallOnceOnLiveEnable() {
+        var enabled = false
+        var installs = 0
+        val listeners = mutableListOf<SharedPreferences.OnSharedPreferenceChangeListener>()
+        val p = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(SharedPreferences::class.java)) { _, method, args ->
+            when (method.name) {
+                "registerOnSharedPreferenceChangeListener" -> listeners.add(args!![0] as SharedPreferences.OnSharedPreferenceChangeListener)
+                "unregisterOnSharedPreferenceChangeListener" -> listeners.remove(args!![0] as SharedPreferences.OnSharedPreferenceChangeListener)
+                else -> error(method.name)
+            }
+        } as SharedPreferences
+        DeviceHookPolicy.whenEnabled(p, { enabled }) { installs++ }
+        val listener = listeners.single()
+        listener.onSharedPreferenceChanged(p, null)
+        assertEquals(0, installs)
+        enabled = true
+        repeat(3) { listener.onSharedPreferenceChanged(p, "profile_enabled") }
+        assertEquals(1, installs)
+        assertTrue(listeners.isEmpty())
+        DeviceHookPolicy.whenEnabled(p, { enabled }) { installs++ }
+        assertEquals(2, installs)
+        assertTrue(listeners.isEmpty())
+    }
 
     @Test fun packageModesOverrideOnlyTheirOwnLegacyDefaults() {
         val config = prefs(mapOf(c.FONT_MODE to 2, c.SETTINGS_THEME_MODE to 1, c.CONTACTS_THEME_MODE to 2,

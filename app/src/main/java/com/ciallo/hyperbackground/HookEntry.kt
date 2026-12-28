@@ -3,6 +3,7 @@ package com.ciallo.hyperbackground
 import com.ciallo.hyperbackground.background.config.BackgroundContract
 import com.ciallo.hyperbackground.background.config.BackgroundModes
 import com.ciallo.hyperbackground.hook.runtime.HookRuntime
+import com.ciallo.hyperbackground.hook.background.config.StartupBackgroundPrefetch
 import com.ciallo.hyperbackground.hook.appearance.SettingsThemeOverride
 import com.ciallo.hyperbackground.hook.appearance.TextColorOverride
 
@@ -44,6 +45,9 @@ class HookEntry : XposedModule() {
         HookRuntime.initialize(this, preferences, param.packageName)
         StartupTiming.initialize(preferences.getBoolean(BackgroundContract.DEBUG, false), began)
         StartupTiming.finish("remote_config", began)
+        if (param.packageName == BackgroundContract.PACKAGE_SETTINGS) {
+            runCatching { StartupBackgroundPrefetch.requestSettings() }
+        }
         VerifiedMethodCache.initialize(param.applicationInfo)
         if (health) {
             HealthHomeWallpaper.install(param.defaultClassLoader)
