@@ -40,50 +40,62 @@
 
 <table>
 <tr>
-<td width="50%" valign="top">
+<td width="25%" valign="top">
 
-### 🖼️ 自定义背景
+**🖼️ 自定义背景**
 
-给设置主页、「我的设备」、通讯录与拨号、短信分别选图，也可以让已适配的页面共用一张背景。透明度和模糊强度可单独调整。
-
-</td>
-<td width="50%" valign="top">
-
-### 🧊 卡片与玻璃材质
-
-在自定义颜色、磨砂、柔光玻璃和液态玻璃之间切换。浅色与深色模式可分别配置，还能按应用和组件选择生效范围。
+为设置、我的设备、通讯录与拨号、短信分别选图，也可共用一张。透明度与模糊独立调节。
 
 </td>
-</tr>
-<tr>
-<td valign="top">
+<td width="25%" valign="top">
 
-### 🎲 随机背景
+**🧊 卡片与玻璃材质**
 
-从本地图库抽取图片，或接入自定义图片 API。可以只让部分页面参与轮换，关闭随机背景后恢复手动选图。
+自定义颜色、磨砂、柔光玻璃、液态玻璃四种材质。深浅色分别配置，可按应用与组件生效。
 
 </td>
-<td valign="top">
+<td width="25%" valign="top">
 
-### 🌫️ 顶栏与底栏
+**🎲 随机背景**
 
-列表滑入标题下方时，顶栏渐变模糊随滚动逐渐加深。支持透明顶栏、底部渐变，以及已适配的弹窗和底部面板材质。
+从本地图库或自定义图片 API 抽取。可限定参与轮换的页面，关闭后恢复手动选图。
+
+</td>
+<td width="25%" valign="top">
+
+**🌫️ 顶栏与底栏**
+
+顶栏随列表滚动渐变模糊。支持透明顶栏、底部渐变，以及弹窗和底部面板材质。
 
 </td>
 </tr>
 <tr>
 <td valign="top">
 
-### 📲 我的设备
+**📲 我的设备**
 
-支持静态图片、GIF、动态 WebP、MP4 和 WebM。可自定义页面显示的机型、处理器、内存等信息，系统实际参数保持不变。
+支持图片、GIF、动态 WebP、MP4 与 WebM。机型、处理器、内存等显示信息可自定义。
 
 </td>
 <td valign="top">
 
-### 📅 系统应用适配
+**📞 通讯录与拨号**
 
-为日历月视图和日程卡片设置背景，为拨号键盘单独选图、缩放和调整位置。手机管家首页的体检球与常用功能区也支持玻璃材质。
+拨号盘可单独选图，支持缩放、定位与圆角裁切，与联系人整页背景叠加共存。
+
+</td>
+<td valign="top">
+
+**📅 日历与系统应用**
+
+日历月视图与日程卡片、手机管家首页的体检球与常用功能区均可应用玻璃材质。
+
+</td>
+<td valign="top">
+
+**🔐 敏感界面保护**
+
+登录、授权、锁屏凭据、支付、紧急呼叫等界面保持系统原样，不注入背景。
 
 </td>
 </tr>
@@ -112,7 +124,7 @@
 .\gradlew.bat :app:testDebugUnitTest :app:assembleDebug
 ```
 
-发布前按[签名说明](docs/signing.md)配置密钥，再运行 `.\gradlew.bat :app:assembleRelease`。在 Bash 下也可以运行 `bash build.sh`，脚本会把 APK 复制到 `dist/HyperBackground-v<versionName>.apk`。
+发布前按[签名说明](docs/signing.md)配置密钥，再运行 `.\gradlew.bat :app:assembleRelease`（Bash 下使用 `bash gradlew :app:assembleRelease`）。生成的 APK 位于 `app/build/outputs/apk/release/`，上传时建议命名为 `HyperBackground-v<versionName>.apk`。
 
 ## 🙏 作者与反馈
 
