@@ -38,7 +38,16 @@ import io.github.libxposed.api.XposedInterface.ExceptionMode
 import java.util.Collections
 import java.util.WeakHashMap
 
+internal interface CardTargetAdapter {
+    fun matchesCard(view: View): Boolean
+    fun ownsDescendant(view: View): Boolean
+    fun release(view: View)
+    fun featureInsets(view: View, original: Drawable?): android.graphics.Rect?
+    fun record(view: View, inset: android.graphics.Rect?)
+}
+
 internal object StandaloneCardHooks {
+    var targetAdapter: CardTargetAdapter? = null
     private val standaloneStates = Collections.synchronizedMap(WeakHashMap<View, StandaloneState>())
     /** Settings recommendation card owns a native rounded fill despite living inside a preference row. */
     private val explicitStandaloneCards = Collections.synchronizedMap(WeakHashMap<View, Unit>())
@@ -82,6 +91,7 @@ internal object StandaloneCardHooks {
             standaloneStates.entries.map { it.key to it.value }.also { standaloneStates.clear() }
         }
         tracked.forEach { (view, state) -> runCatching { restoreStandalone(view, state) } }
+        targetAdapter = null
         explicitStandaloneCards.clear()
         accentRows.clear()
         standaloneWrite.remove()
@@ -341,7 +351,7 @@ internal object StandaloneCardHooks {
     }
 
     private fun restoreStandalone(view: View, state: StandaloneState) {
-        com.ciallo.hyperbackground.hook.targets.securitycenter.home.SecurityHome.release(view)
+        targetAdapter?.release(view)
         if (state.applied == null && state.material == STANDALONE_MATERIAL_NONE) return
         clearStandaloneMaterial(view, state)
         restoreCardOutline(view, state)
@@ -364,7 +374,7 @@ internal object StandaloneCardHooks {
      * surrounding group card and the native surface was already re-created by the latest bind.
      */
     private fun releaseStandalone(view: View, state: StandaloneState) {
-        com.ciallo.hyperbackground.hook.targets.securitycenter.home.SecurityHome.release(view)
+        targetAdapter?.release(view)
         if (state.applied == null && state.material == STANDALONE_MATERIAL_NONE) return
         clearStandaloneMaterial(view, state)
         restoreCardOutline(view, state)
@@ -436,7 +446,7 @@ internal object StandaloneCardHooks {
     }
 
     private fun standaloneTarget(view: View): String? {
-        if (com.ciallo.hyperbackground.hook.targets.securitycenter.home.SecurityHome.ownsDescendant(view)) return null
+        if (targetAdapter?.ownsDescendant(view) == true) return null
         if (HookRuntime.targetPackage == "com.android.mms" && com.ciallo.hyperbackground.hook.targets.messaging.MmsVerificationCards.owns(view)) return null
         if (com.ciallo.hyperbackground.hook.targets.filemanager.FileBrowseMaterials.owns(view)) return null
         if (com.ciallo.hyperbackground.hook.targets.notes.NotesMaterials.owns(view)) return null
@@ -450,6 +460,8 @@ internal object StandaloneCardHooks {
                 com.ciallo.hyperbackground.hook.targets.calculator.CalculatorKeyGlass.owns(view))) return null
         val colors = palette.forContext(view.context)
         val standalone = colors.enabledFor(HookRuntime.targetPackage, ComponentKeys.STANDALONE_CARD)
+        if (standalone && targetAdapter?.matchesCard(view) == true)
+            return CardSurfaceDetector.key(view)
         // A hot switch from the former flat/glass background to accent must inspect the
         // saved native source, not the module's own current replacement.
         val tracked = synchronized(standaloneStates) { standaloneStates[view] }
@@ -558,8 +570,8 @@ internal object StandaloneCardHooks {
 
     private fun setStandaloneBackground(view: View, drawable: Drawable, clipToOutline: Boolean) {
         val state = synchronized(standaloneStates) { standaloneStates[view] }
-        val inset = com.ciallo.hyperbackground.hook.targets.securitycenter.home.SecurityHome.featureInsets(view,state?.original)
-        com.ciallo.hyperbackground.hook.targets.securitycenter.home.SecurityHome.record(view,inset)
+        val inset = targetAdapter?.featureInsets(view,state?.original)
+        targetAdapter?.record(view,inset)
         withStandaloneWrite {
             view.background = if (inset == null) drawable else
                 android.graphics.drawable.InsetDrawable(drawable,inset.left,inset.top,inset.right,inset.bottom)

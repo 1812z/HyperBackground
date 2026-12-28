@@ -96,7 +96,7 @@ internal object CardOutlines {
                 state.appliedForeground = rounded
             }
         }
-        val inset = com.ciallo.hyperbackground.hook.targets.securitycenter.home.SecurityHome.featureInsets(view, state.original)
+        val inset = StandaloneCardHooks.targetAdapter?.featureInsets(view, state.original)
         setCardOutline(view, radius, state.outlineListener, inset) { state.outlineListener = it }
     }
 

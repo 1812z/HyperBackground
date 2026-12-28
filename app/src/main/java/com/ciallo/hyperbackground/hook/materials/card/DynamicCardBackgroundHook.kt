@@ -117,6 +117,10 @@ internal object DynamicCardBackgroundHook {
         // DynamicCardMaterialHook 从 RecyclerView.addItemDecoration 现场发现；
         // 独立卡片由 CardSurfaceDetector 按「这一行自己画了什么面」判定。
         if (standalone) {
+            if (HookRuntime.targetPackage == "com.miui.securitycenter") {
+                runCatching { com.ciallo.hyperbackground.hook.targets.securitycenter.home.SecurityHomeCardHook.install(classLoader) }
+                    .onFailure { module.log(Log.WARN, TAG, "Security home cards unavailable", it) }
+            }
             runCatching { StandaloneCardHooks.installStandaloneCards(classLoader) }
                 .onFailure { module.log(Log.WARN, TAG, "Standalone Settings card hook unavailable", it) }
             if (HookRuntime.targetPackage == "com.android.settings") {
@@ -139,6 +143,7 @@ internal object DynamicCardBackgroundHook {
             CardTouchGlow::clear,
             com.ciallo.hyperbackground.hook.materials.liquid.LiquidTouchObserver::clear,
             GroupCardHooks::clearForDisable,
+            com.ciallo.hyperbackground.hook.targets.securitycenter.home.SecurityHomeCardHook::clear,
             StandaloneCardHooks::clearForDisable,
             CustomCardMaterials::clearForDisable,
             DynamicCardMaterialHook::clearForDisable,

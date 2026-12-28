@@ -124,7 +124,11 @@ internal class LayerSession(val media: BackgroundMediaView) {
         observedActivity = null
     }
 
+    private var pageCleanup: (() -> Unit)? = null
+
     fun restore() {
+        pageCleanup?.invoke()
+        pageCleanup = null
         for (i in clearedImages.indices) {
             try {
                 clearedImages[i].setImageDrawable(originalImages[i])
@@ -227,7 +231,7 @@ internal class LayerSession(val media: BackgroundMediaView) {
     private fun clearPageSurfaces(activity: Activity, view: View?, root: View, depth: Int) {
         if (com.ciallo.hyperbackground.hook.targets.securitycenter.home.SecurityHome.matches(activity)) {
             if (depth == 0 && root is ViewGroup)
-                com.ciallo.hyperbackground.hook.targets.securitycenter.home.SecurityHome.clearBackdrop(root, ::clear)
+                pageCleanup = com.ciallo.hyperbackground.hook.targets.securitycenter.home.SecurityHome.bind(root, pageCleanup, ::clear)
             return
         }
 
