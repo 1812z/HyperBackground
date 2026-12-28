@@ -1,5 +1,7 @@
 package com.ciallo.hyperbackground.hook.targets.messaging
 
+import com.ciallo.hyperbackground.hook.runtime.discovery.VerifiedMethodCache
+import org.luckypray.dexkit.DexKitBridge
 import android.content.res.Resources
 import android.content.res.Configuration
 import com.ciallo.hyperbackground.appearance.CARD_BACKGROUND_SOFT_GLASS
@@ -119,14 +121,32 @@ internal object MmsVerificationCards {
 
     private fun registerType(type: Class<*>) {
         if (!verifiedTypes.add(type)) return
-        // Unique semantic binding shape on the resource-verified actual class.
-        // No private name or message model is read; the bind is left entirely native.
-        val bind = type.declaredMethods.singleOrNull { method ->
+        val loader = type.classLoader ?: return
+        val token = MaterialHookDomains.card.generation
+        fun matches(method: java.lang.reflect.Method) =
+            !java.lang.reflect.Modifier.isStatic(method.modifiers) && !method.isBridge &&
             method.returnType == Void.TYPE && method.parameterCount == 3 &&
-                !method.parameterTypes[0].isPrimitive &&
-                method.parameterTypes[1] == Boolean::class.javaPrimitiveType &&
-                method.parameterTypes[2] == Boolean::class.javaPrimitiveType
-        } ?: return
+            !method.parameterTypes[0].isPrimitive &&
+            method.parameterTypes[1] == Boolean::class.javaPrimitiveType &&
+            method.parameterTypes[2] == Boolean::class.javaPrimitiveType
+        VerifiedMethodCache.resolveNames("mms-verification-bind-v1",
+            { MaterialHookDomains.card.isCurrent(token) },
+            { names -> type.declaredMethods.singleOrNull(::matches)?.takeIf {
+                names == listOf(type.name, it.name, it.parameterTypes[0].name)
+            } },
+            {
+                System.loadLibrary("dexkit")
+                DexKitBridge.create(loader, false).use { bridge ->
+                    val bind = bridge.getClassData(type)?.methods?.filter {
+                        it.returnTypeName == "void" && it.paramTypeNames.size == 3 &&
+                            it.paramTypeNames.drop(1) == listOf("boolean", "boolean") && !it.name.startsWith("<")
+                    }?.map { it.getMethodInstance(loader) }?.singleOrNull(::matches) ?: return@use null
+                    listOf(type.name, bind.name, bind.parameterTypes[0].name)
+                }
+            }, ::installBind)
+    }
+
+    private fun installBind(bind: java.lang.reflect.Method) {
         runCatching {
             MaterialHookDomains.card.hook(HookRuntime.module(),bind)
                 .setExceptionMode(ExceptionMode.PROTECTIVE).setId("mms-verification-bind")

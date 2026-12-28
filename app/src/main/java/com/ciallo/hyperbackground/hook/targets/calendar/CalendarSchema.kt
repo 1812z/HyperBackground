@@ -21,7 +21,7 @@ internal object CalendarSchema {
         if (view.childCount != 12) return emptyList()
         val first = view.getChildAt(0).javaClass
         if ((1 until 12).any { view.getChildAt(it).javaClass !== first }) return emptyList()
-        if (!CalendarYearResolver.accepts(view, first)) return emptyList()
+        if (!CalendarYearResolver.accepts(first)) return emptyList()
         return (0 until 12).map(view::getChildAt)
     }
 }

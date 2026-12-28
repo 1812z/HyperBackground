@@ -1,5 +1,7 @@
 package com.ciallo.hyperbackground.hook.targets.mihome
 
+import com.ciallo.hyperbackground.hook.runtime.discovery.VerifiedMethodCache
+import org.luckypray.dexkit.DexKitBridge
 import android.app.Activity
 import android.content.SharedPreferences
 import android.content.res.ColorStateList
@@ -65,7 +67,7 @@ internal object MiHomeCards {
 
     private class CardApi(
         val page: Class<*>, val card: Class<*>, val pageGetter: Method, val viewGetter: Method,
-        val draw: Method, val background: Method, val paint: Field,
+        val draw: Method, val background: Method, var paint: Field?,
         val color: Method, val applied: Method, val enabled: Method,
     )
 
@@ -112,15 +114,35 @@ internal object MiHomeCards {
             check(color.returnType == ColorStateList::class.java &&
                 applied.returnType == Boolean::class.javaPrimitiveType &&
                 enabled.returnType == Boolean::class.javaPrimitiveType)
-            val fill = background.declaredFields.single { it.type == Paint::class.java &&
-                Modifier.isFinal(it.modifiers) && !Modifier.isStatic(it.modifiers) }
-            // The current drawable has a separate non-final stroke paint. If that
-            // structure changes, don't guess which paint is safe to hide.
-            check(background.declaredFields.count { it.type == Paint::class.java } == 2)
-            fill.isAccessible = true
-            CardApi(page, card, pageGetter, viewGetter, draw, backgroundGetter, fill, color, applied, enabled)
+            CardApi(page, card, pageGetter, viewGetter, draw, backgroundGetter, null, color, applied, enabled)
         }.onFailure { HookRuntime.log("Mi Home card renderer contract unavailable", it) }.getOrNull() ?: return
         installed = true
+        val background = api.background.returnType
+        VerifiedMethodCache.resolveNames("mi-home-fill-v1", { true }, { names ->
+            val paints = background.declaredFields.filter {
+                it.type == Paint::class.java && !Modifier.isStatic(it.modifiers)
+            }
+            paints.singleOrNull { Modifier.isFinal(it.modifiers) }?.takeIf {
+                paints.size == 2 && names == listOf(background.name, it.name)
+            }
+        }, {
+            System.loadLibrary("dexkit")
+            DexKitBridge.create(loader, false).use { bridge ->
+                val draw = bridge.getClassData(background)?.methods?.singleOrNull {
+                    it.name == "draw" && it.paramTypeNames == listOf(Canvas::class.java.name)
+                } ?: return@use null
+                val fill = draw.usingFields.map { it.field }.distinctBy { it.descriptor }
+                    .filter { it.className == background.name && it.typeName == Paint::class.java.name }
+                    .map { it.getFieldInstance(loader) }
+                    .singleOrNull { Modifier.isFinal(it.modifiers) && !Modifier.isStatic(it.modifiers) }
+                    ?: return@use null
+                listOf(background.name, fill.name)
+            }
+        }) {
+            it.isAccessible = true
+            api.paint = it
+            invalidateKnown()
+        }
         palette = runCatching { DynamicMaterialPalette.read(HookRuntime.preferences()) }.getOrDefault(palette)
         HookRuntime.preferences().registerOnSharedPreferenceChangeListener(preferencesListener)
         nativeGlass.resolve(api.card, loader) {
@@ -208,7 +230,7 @@ internal object MiHomeCards {
                         !isOwnedCard(card) || !enabled(card)) return@intercept chain.proceed()
                     val drawable = runCatching { api.background.invoke(card) as? Drawable }.getOrNull()
                     if (drawable == null || card.background !== drawable) return@intercept chain.proceed()
-                    val paint = runCatching { api.paint.get(drawable) as? Paint }.getOrNull()
+                    val paint = runCatching { api.paint?.get(drawable) as? Paint }.getOrNull()
                     val nativeColor = runCatching {
                         (api.color.invoke(card) as? ColorStateList)?.let {
                             it.getColorForState(card.drawableState, it.defaultColor)
@@ -269,7 +291,7 @@ internal object MiHomeCards {
             api.enabled.invoke(card) != true || api.applied.invoke(card) != true) return null
         val drawable = api.background.invoke(card) as? Drawable ?: return null
         if (card.background !== drawable) return null
-        val paint = api.paint.get(drawable) as? Paint ?: return null
+        val paint = api.paint?.get(drawable) as? Paint ?: return null
         // Only the OEM native blur callback's hidden fill, never arbitrary transparent views.
         if (paint.alpha > 5 || paint.shader != null || paint.colorFilter != null) return null
         val color = api.color.invoke(card) as? ColorStateList ?: return null

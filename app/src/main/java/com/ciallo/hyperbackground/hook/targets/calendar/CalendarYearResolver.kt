@@ -1,16 +1,14 @@
 package com.ciallo.hyperbackground.hook.targets.calendar
 
-import android.graphics.Canvas
 import android.os.Handler
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
-import java.lang.reflect.Modifier
 import java.util.WeakHashMap
 import java.util.concurrent.Executors
 import org.luckypray.dexkit.DexKitBridge
 
-/** The month tile was named e1 on one ROM. Its name and package are not a contract.
+/** Month tile names and packages vary across ROMs.
  * Validate the actual class inflated by *year_view*, not every class in the target APK. */
 internal object CalendarYearResolver {
     private enum class Verdict { PENDING, ACCEPTED, REJECTED }
@@ -20,20 +18,9 @@ internal object CalendarYearResolver {
         Thread(r, "HB-CalendarLayout").apply { isDaemon = true }
     } }
 
-    fun accepts(parent: ViewGroup, leaf: Class<*>): Boolean {
+    fun accepts(leaf: Class<*>): Boolean {
         synchronized(cache) { cache[leaf] }?.let { return it == Verdict.ACCEPTED }
         if (!View::class.java.isAssignableFrom(leaf) || ViewGroup::class.java.isAssignableFrom(leaf)) return false
-        // Stable owner plus an exact repeated child shape already identifies the tiles without
-        // scanning DEX. If either owner or superclass has changed, use the structural fallback.
-        if (parent.javaClass.name == CalendarSchema.YEAR &&
-            leaf.superclass == View::class.java && runCatching {
-                leaf.getDeclaredMethod("onDraw", Canvas::class.java)
-                leaf.declaredMethods.any { method -> !Modifier.isStatic(method.modifiers) &&
-                    method.returnType == Void.TYPE && method.parameterTypes.contentEquals(arrayOf(java.util.Calendar::class.java)) }
-            }.getOrDefault(false)) {
-            synchronized(cache) { cache[leaf] = Verdict.ACCEPTED }
-            return true
-        }
         val verdict = synchronized(cache) { cache[leaf] ?: run {
             cache[leaf] = Verdict.PENDING
             discover(leaf)
