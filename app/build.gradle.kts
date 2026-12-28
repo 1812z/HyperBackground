@@ -34,8 +34,8 @@ android {
         applicationId = "com.ciallo.hyperbackground"
         minSdk = 33
         targetSdk = 37
-        versionCode = 77
-        versionName = "1.4.5-beta2"
+        versionCode = 2026122801
+        versionName = "2.0.0"
 
     }
 
