@@ -1,7 +1,7 @@
 package com.ciallo.hyperbackground
 
-import com.ciallo.hyperbackground.util.callMethod
-import com.ciallo.hyperbackground.util.findField
+import com.ciallo.hyperbackground.hook.runtime.bridge.callMethod
+import com.ciallo.hyperbackground.hook.runtime.bridge.findField
 import org.junit.Assert.*
 import org.junit.Test
 

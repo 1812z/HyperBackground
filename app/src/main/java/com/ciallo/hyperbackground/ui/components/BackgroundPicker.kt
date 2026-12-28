@@ -1,15 +1,10 @@
 package com.ciallo.hyperbackground.ui.components
 
-import android.graphics.BitmapFactory
+import com.ciallo.hyperbackground.ui.features.featureIcon
+import android.graphics.ImageDecoder
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import androidx.compose.foundation.Image
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
@@ -38,7 +33,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import com.ciallo.hyperbackground.BackgroundContract
+import com.ciallo.hyperbackground.background.config.BackgroundContract
 import com.ciallo.hyperbackground.R
 import com.ciallo.hyperbackground.ui.MainActivity
 import java.io.File
@@ -48,32 +43,31 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.basic.ArrowRight
+import top.yukonga.miuix.kmp.icon.symbol.*
+import com.ciallo.hyperbackground.ui.imageVector
 import top.yukonga.miuix.kmp.theme.LocalDismissState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowDialog
-import top.yukonga.miuix.kmp.preference.SwitchPreference
+import com.ciallo.hyperbackground.ui.components.PreferenceSwitch
 
 @Composable
 fun BackgroundPickerPreference(
     activity: MainActivity,
     slot: String? = null,
-    // 入口/对话框标题可覆盖（默认「设置背景」）：设备卡片页复用本组件时传入「动态背景（可调透明度）」。
     title: String? = null,
     summary: String? = null,
-    // 是否渲染自带的「导出当前图片」行：同一卡片内并列多个槽位（短信主页/聊天）时关闭，
-    // 由外层提供统一的导出下拉。
-    showExport: Boolean = true,
-    // Dialpad blur is configured outside the image dialog, including when no image is selected.
+    // Dialpad blur is configured separately. Its image-specific framing uses additionalParameters.
     showBlurControls: Boolean = true,
+    additionalParameters: (@Composable () -> Unit)? = null,
 ) {
     val config = activity.config
-    // 预览与导出都以「当前实际生效的背景」为准：随机开启且生效时用 random 图，否则手动图。
-    val currentFile = if (slot == null) config.currentUiBackgroundFile() else config.currentBackgroundFile(slot)
-    val currentMime = if (slot == null) {
-        config.currentUiBackgroundMime()
-    } else {
-        config.currentBackgroundMime(slot)
+    val revision = activity.revision
+    val currentFile = remember(slot, revision) {
+        if (slot == null) config.currentUiBackgroundFile() else config.currentBackgroundFile(slot)
+    }
+    val hasBackground = remember(currentFile, revision) { currentFile.isFile }
+    val currentMime = remember(slot, revision) {
+        if (slot == null) config.currentUiBackgroundMime() else config.currentBackgroundMime(slot)
     }
     var showDialog by remember { mutableStateOf(false) }
     var selectedUri by remember { mutableStateOf<Uri?>(null) }
@@ -81,53 +75,103 @@ fun BackgroundPickerPreference(
     val opacityKey = if (slot == null) BackgroundContract.UI_BG_OPACITY else BackgroundContract.OPACITY_PREFIX + slot
     val blurKey = if (slot == null) BackgroundContract.UI_BG_BLUR_ENABLED else BackgroundContract.BLUR_ENABLED_PREFIX + slot
     val radiusKey = if (slot == null) BackgroundContract.UI_BG_BLUR_RADIUS else BackgroundContract.BLUR_RADIUS_PREFIX + slot
-    // 亮度仅对 BackgroundContract 通道（slot != null）生效——外观全局背景（slot == null）走另一套渲染，
-    // 不读 brightness_<slot>，故不展示亮度滑块。
+    // The app's own wallpaper has no brightness setting; system app slots do.
     val brightnessKey = if (slot == null) null else BackgroundContract.BRIGHTNESS_PREFIX + slot
-    var opacity by remember(showDialog, activity.revision) {
+    var opacity by remember(opacityKey, revision) {
         mutableFloatStateOf(config.getInt(opacityKey, 100).coerceIn(0, 100).toFloat())
     }
-    var blur by remember(showDialog, activity.revision) {
+    var blur by remember(blurKey, revision) {
         mutableStateOf(config.getBoolean(blurKey, false))
     }
-    var radius by remember(showDialog, activity.revision) {
+    var radius by remember(radiusKey, revision) {
         mutableFloatStateOf(config.getInt(radiusKey, 20).coerceIn(0, 80).toFloat())
     }
-    var brightness by remember(showDialog, activity.revision) {
+    var brightness by remember(brightnessKey, revision) {
         mutableFloatStateOf(
             config.getInt(brightnessKey ?: opacityKey, BackgroundContract.BRIGHTNESS_DEFAULT)
                 .coerceIn(BackgroundContract.BRIGHTNESS_MIN, BackgroundContract.BRIGHTNESS_MAX).toFloat()
         )
     }
 
-    val entryTitle = title ?: stringResource(R.string.set_background)
+    val entryTitle = title ?: stringResource(R.string.bg_parameters)
     val entrySummary = summary ?: stringResource(R.string.set_background_summary)
-
-    BasicComponent(
-        title = entryTitle,
-        summary = entrySummary,
-        endActions = {
-            Icon(imageVector = MiuixIcons.Basic.ArrowRight, contentDescription = null)
-        },
-        onClick = { showDialog = true },
-    )
-    // 导出当前生效的背景图到相册（随机图优先）。无背景时点击提示无文件可导出。
-    if (showExport) {
-        BasicComponent(
-            title = stringResource(R.string.export_background),
-            summary = if (currentFile.isFile) {
-                stringResource(R.string.export_background_summary, humanSize(currentFile.length()))
-            } else {
-                stringResource(R.string.export_no_file)
-            },
-            enabled = currentFile.isFile,
-            endActions = {
-                Icon(imageVector = MiuixIcons.Basic.ArrowRight, contentDescription = null)
-            },
-            onClick = { activity.exportBackground(slot) },
-        )
+    val chooseMedia: () -> Unit = {
+        if (slot == null) {
+            activity.chooseUiBackground { uri, mime ->
+                selectedUri = uri
+                selectedMime = mime
+            }
+        } else {
+            activity.chooseBackground(slot) { uri, mime ->
+                selectedUri = uri
+                selectedMime = mime
+            }
+        }
     }
 
+    SettingsActionWithArrow(
+        title = entryTitle,
+        icon = featureIcon(R.string.bg_title),
+        summary = entrySummary,
+        onClick = { showDialog = true },
+    )
+    // The stored effective file, not the transient picker URI, controls expansion; failed or
+    // cancelled imports leave the previous state unchanged. Fixed random backgrounds remain valid.
+    PreferenceVisibility(hasBackground) {
+        SliderPreference(
+            label = stringResource(R.string.opacity),
+            value = opacity,
+            range = 0f..100f,
+            suffix = "%",
+            defaultValue = 100f,
+            onValueChange = { opacity = it },
+            onValueChangeFinished = {
+                config.edit().putInt(opacityKey, it.toInt()).apply()
+                activity.refreshUi()
+            },
+        )
+        if (showBlurControls) {
+            PreferenceSwitch(
+                title = stringResource(R.string.background_blur),
+                icon = featureIcon(R.string.background_blur),
+                summary = stringResource(R.string.background_blur_summary),
+                checked = blur,
+                onCheckedChange = {
+                    blur = it
+                    config.edit().putBoolean(blurKey, it).apply()
+                    activity.refreshUi()
+                },
+            )
+            PreferenceVisibility(blur) {
+                SliderPreference(
+                    label = stringResource(R.string.blur_strength),
+                    value = radius,
+                    range = 0f..80f,
+                    defaultValue = 20f,
+                    onValueChange = { radius = it },
+                    onValueChangeFinished = {
+                        config.edit().putInt(radiusKey, it.toInt()).apply()
+                        activity.refreshUi()
+                    },
+                )
+            }
+        }
+        if (brightnessKey != null) {
+            SliderPreference(
+                label = stringResource(R.string.background_brightness),
+                value = brightness,
+                range = BackgroundContract.BRIGHTNESS_MIN.toFloat()..BackgroundContract.BRIGHTNESS_MAX.toFloat(),
+                suffix = "%",
+                defaultValue = BackgroundContract.BRIGHTNESS_DEFAULT.toFloat(),
+                onValueChange = { brightness = it },
+                onValueChangeFinished = {
+                    config.edit().putInt(brightnessKey, it.toInt()).apply()
+                    activity.refreshUi()
+                },
+            )
+        }
+        additionalParameters?.invoke()
+    }
     WindowDialog(
         title = entryTitle,
         summary = stringResource(R.string.background_dialog_summary),
@@ -143,84 +187,13 @@ fun BackgroundPickerPreference(
             verticalArrangement = Arrangement.spacedBy(6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // 预览 + 滑块放进可滚动区域，并把「剩余高度」让给它（weight）：
-            // Compose 的 Column 会按剩余高度测量子项，内容一旦超出弹窗高度，末尾的按钮行会被
-            // 压成 0 高度而不可见。weight + 滚动后，按钮先测量、永远拿得到自己需要的高度。
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                BackgroundPreview(
-                    activity = activity,
-                    file = currentFile,
-                    uri = selectedUri,
-                    mime = selectedMime ?: currentMime,
-                    onClick = {
-                        if (slot == null) {
-                            activity.chooseUiBackground { uri, mime ->
-                                selectedUri = uri
-                                selectedMime = mime
-                            }
-                        } else {
-                            activity.chooseBackground(slot) { uri, mime ->
-                                selectedUri = uri
-                                selectedMime = mime
-                            }
-                        }
-                    },
-                )
-                Text(
-                    text = when {
-                        selectedUri != null -> selectedMime.orEmpty()
-                        currentFile.isFile -> stringResource(R.string.enabled_size, humanSize(currentFile.length()))
-                        else -> stringResource(R.string.system_default)
-                    },
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-                SliderPreference(
-                    label = stringResource(R.string.opacity),
-                    value = opacity,
-                    range = 0f..100f,
-                    suffix = "%",
-                    onValueChange = { opacity = it },
-                    onValueChangeFinished = {},
-                )
-                if (showBlurControls) {
-                    SwitchPreference(
-                        title = stringResource(R.string.background_blur),
-                        summary = stringResource(R.string.background_blur_summary),
-                        checked = blur,
-                        onCheckedChange = { blur = it },
-                    )
-                    AnimatedVisibility(
-                        visible = blur,
-                        enter = expandVertically(animationSpec = tween(300)) + fadeIn(animationSpec = tween(220)),
-                        exit = shrinkVertically(animationSpec = tween(300)) + fadeOut(animationSpec = tween(180)),
-                    ) {
-                        SliderPreference(
-                            label = stringResource(R.string.blur_strength),
-                            value = radius,
-                            range = 0f..80f,
-                            onValueChange = { radius = it },
-                            onValueChangeFinished = {},
-                        )
-                    }
-                }
-                if (brightnessKey != null) {
-                    SliderPreference(
-                        label = stringResource(R.string.background_brightness),
-                        value = brightness,
-                        range = BackgroundContract.BRIGHTNESS_MIN.toFloat()..BackgroundContract.BRIGHTNESS_MAX.toFloat(),
-                        suffix = "%",
-                        onValueChange = { brightness = it },
-                        onValueChangeFinished = {},
-                    )
-                }
-            }
+            BackgroundPreview(
+                activity = activity,
+                file = currentFile,
+                uri = selectedUri,
+                mime = selectedMime ?: currentMime,
+                onClick = chooseMedia,
+            )
             androidx.compose.foundation.layout.Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 TextButton(
@@ -230,16 +203,14 @@ fun BackgroundPickerPreference(
                         if (slot == null) activity.clearUiBackground() else activity.clearBackground(slot)
                         val editor = config.edit().putInt(opacityKey, 100)
                         if (showBlurControls) editor.putBoolean(blurKey, false).putInt(radiusKey, 20)
+                        if (brightnessKey != null) editor.putInt(brightnessKey, BackgroundContract.BRIGHTNESS_DEFAULT)
                         editor.apply()
-                        if (brightnessKey != null) {
-                            config.edit().putInt(brightnessKey, BackgroundContract.BRIGHTNESS_DEFAULT).apply()
-                        }
                         activity.refreshUi()
                         dismiss?.invoke()
                     },
                 )
                 TextButton(
-                    text = stringResource(R.string.save),
+                    text = stringResource(if (selectedUri == null) R.string.choose_media else R.string.save),
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.textButtonColorsPrimary(),
                     onClick = {
@@ -248,15 +219,10 @@ fun BackgroundPickerPreference(
                         if (uri != null && mime != null) {
                             if (slot == null) activity.saveUiBackground(uri, mime)
                             else activity.saveBackground(slot, uri, mime)
+                            dismiss?.invoke()
+                        } else {
+                            chooseMedia()
                         }
-                        val editor = config.edit().putInt(opacityKey, opacity.toInt())
-                        if (showBlurControls) editor.putBoolean(blurKey, blur).putInt(radiusKey, radius.toInt())
-                        editor.apply()
-                        if (brightnessKey != null) {
-                            config.edit().putInt(brightnessKey, brightness.toInt()).apply()
-                        }
-                        activity.refreshUi()
-                        dismiss?.invoke()
                     },
                 )
             }
@@ -276,24 +242,32 @@ private fun BackgroundPreview(
     // 注意不要写回「固定宽度 + heightIn + aspectRatio」的组合——AspectRatio 在约束不满足时会
     // 以 enforceConstraints=false 兜底返回 maxWidth 推导的高度，heightIn 形同虚设。
     val previewHeight = (LocalConfiguration.current.screenHeightDp.dp * 0.34f).coerceIn(150.dp, 260.dp)
-    val bitmap = remember(file.lastModified(), uri, mime) {
-        runCatching {
-            when {
-                mime?.startsWith("video/") == true && (uri != null || file.isFile) -> MediaMetadataRetriever().let { retriever ->
-                    try {
+    val preview = androidx.compose.runtime.produceState<android.graphics.Bitmap?>(
+        null, file, file.lastModified(), uri, mime,
+    ) {
+        value = null
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                if (uri == null && !file.isFile) return@runCatching null
+                if (mime?.startsWith("video/") == true) {
+                    MediaMetadataRetriever().use { retriever ->
                         if (uri != null) retriever.setDataSource(activity, uri)
                         else retriever.setDataSource(file.absolutePath)
-                        retriever.getFrameAtTime(0)
-                    } finally {
-                        retriever.release()
+                        retriever.getScaledFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 720, 960)
+                    }
+                } else {
+                    val source = if (uri != null) ImageDecoder.createSource(activity.contentResolver, uri)
+                        else ImageDecoder.createSource(file)
+                    ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                        val scale = minOf(1f, 960f / maxOf(info.size.width, info.size.height))
+                        decoder.setTargetSize((info.size.width * scale).toInt().coerceAtLeast(1),
+                            (info.size.height * scale).toInt().coerceAtLeast(1))
                     }
                 }
-                uri != null -> activity.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
-                file.isFile -> BitmapFactory.decodeFile(file.absolutePath)
-                else -> null
-            }
-        }.getOrNull()
+            }.getOrNull()
+        }
     }
+    val bitmap = preview.value
     Box(
         modifier = Modifier
             .height(previewHeight)
@@ -320,12 +294,6 @@ private fun BackgroundPreview(
     }
 }
 
-private fun humanSize(bytes: Long): String = when {
-    bytes >= 1_048_576 -> String.format("%.1f MB", bytes / 1_048_576f)
-    bytes >= 1_024 -> String.format("%.1f KB", bytes / 1_024f)
-    else -> "$bytes B"
-}
-
 /**
  * 外观槽位的「带预览」选图行：结构与 [BackgroundPickerPreference] 一致（BasicComponent 入口 + 预览对话框），
  * 但数据源接外观子系统（[MainActivity.appearanceImageFile] / [MainActivity.chooseAppearanceImage] /
@@ -346,14 +314,11 @@ fun AppearancePickerPreference(
     var showDialog by remember { mutableStateOf(false) }
     // 以 appearanceRevision 作为刷新键：导入/清除写库后自增，触发预览重新读取落盘文件。
     val currentFile = remember(activity.appearanceRevision, showDialog) { activity.appearanceImageFile(slot) }
-    val imported = currentFile.isFile
 
-    BasicComponent(
+    SettingsActionWithArrow(
         title = title,
         summary = summary,
-        endActions = {
-            Icon(imageVector = MiuixIcons.Basic.ArrowRight, contentDescription = null)
-        },
+        icon = featureIcon(R.string.bg_title),
         onClick = { showDialog = true },
     )
 
@@ -383,14 +348,7 @@ fun AppearancePickerPreference(
                     mime = "image/*",
                     onClick = { activity.chooseAppearanceImage(slot, logo) { dismiss?.invoke() } },
                 )
-                Text(
-                    text = if (imported) {
-                        stringResource(R.string.enabled_size, humanSize(currentFile.length()))
-                    } else {
-                        stringResource(R.string.image_not_imported)
-                    },
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
+
             }
             androidx.compose.foundation.layout.Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {

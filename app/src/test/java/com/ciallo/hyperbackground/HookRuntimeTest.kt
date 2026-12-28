@@ -1,5 +1,7 @@
 package com.ciallo.hyperbackground
 
+import com.ciallo.hyperbackground.hook.runtime.HookRuntime
+
 import io.github.libxposed.api.XposedInterface
 import java.lang.reflect.Proxy
 import org.junit.Assert.*

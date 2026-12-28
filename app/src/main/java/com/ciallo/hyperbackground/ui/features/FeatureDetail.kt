@@ -1,0 +1,77 @@
+package com.ciallo.hyperbackground.ui.features
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import com.ciallo.hyperbackground.background.config.BackgroundContract
+import com.ciallo.hyperbackground.R
+import com.ciallo.hyperbackground.ui.MainActivity
+import com.ciallo.hyperbackground.ui.components.AppCard
+import com.ciallo.hyperbackground.ui.navigation.DetailPageScaffold
+import com.ciallo.hyperbackground.ui.features.apps.*
+import com.ciallo.hyperbackground.ui.features.background.*
+import com.ciallo.hyperbackground.ui.features.device.*
+import com.ciallo.hyperbackground.ui.features.material.*
+import com.ciallo.hyperbackground.ui.features.random.RandomBackgroundPage
+
+@Composable
+internal fun FeatureDetail(activity: MainActivity, route: String, open: (String) -> Unit, back: () -> Unit) {
+    if (route == FeatureRoutes.CARD_MATERIAL || route == FeatureRoutes.SOFT_GLASS || route == FeatureRoutes.COMPONENTS) {
+        key(route) {
+            MaterialEditor(activity, onBack = back, initialTab = if (route == FeatureRoutes.COMPONENTS) 2 else 0)
+        }
+        return
+    }
+    val scopedPackage = route.takeIf { it.startsWith(FeatureRoutes.SCOPE_DETAIL) }?.removePrefix(FeatureRoutes.SCOPE_DETAIL)
+    val colorPackage = route.takeIf { it.startsWith(FeatureRoutes.COLOR_APP) }?.removePrefix(FeatureRoutes.COLOR_APP)
+    val appPackage = scopedPackage ?: colorPackage
+    val title = if (appPackage != null) scopedAppLabel(activity, appPackage) else stringResource(when (route) {
+        FeatureRoutes.BACKGROUNDS -> R.string.bg_title
+        FeatureRoutes.SETTINGS_APP -> R.string.nav_settings
+        FeatureRoutes.SETTINGS_HOME -> R.string.background_home
+        FeatureRoutes.CONTACTS_APP -> R.string.background_contacts
+        FeatureRoutes.SMS_APP -> R.string.background_mms
+        FeatureRoutes.DEVICE_CARD -> R.string.device_card_title
+        FeatureRoutes.DEVICE_INFO -> R.string.device_info_title
+        FeatureRoutes.TOP -> R.string.top_gradient
+        FeatureRoutes.BOTTOM -> R.string.bottom_gradient
+        FeatureRoutes.RANDOM -> R.string.random_background
+        FeatureRoutes.COLOR_ADJUSTMENT -> R.string.feature_color_adjustment
+        else -> R.string.app_scope_title
+    })
+
+    key(route) { DetailPageScaffold(title, back) { padding ->
+        when (route) {
+            FeatureRoutes.BACKGROUNDS -> BackgroundsPage(activity, padding, open)
+            FeatureRoutes.SETTINGS_APP -> FeatureList(padding = padding) {
+                item { AppCard(Modifier.fillMaxWidth()) {
+                    FeatureLink(R.string.background_home, FeatureRoutes.SETTINGS_HOME, open)
+                    FeatureLink(R.string.device_card_title, FeatureRoutes.DEVICE_CARD, open)
+                    FeatureLink(R.string.device_info_title, FeatureRoutes.DEVICE_INFO, open)
+                } }
+            }
+            FeatureRoutes.SETTINGS_HOME, FeatureRoutes.CONTACTS_APP, FeatureRoutes.SMS_APP -> {
+                val slot = when (route) {
+                    FeatureRoutes.SETTINGS_HOME -> BackgroundContract.HOME
+                    FeatureRoutes.CONTACTS_APP -> BackgroundContract.CONTACTS
+                    else -> BackgroundContract.MMS
+                }
+                BackgroundDetailPage(activity, padding = padding, slot = slot, revision = activity.revision,
+                    openGlobal = { open(FeatureRoutes.BACKGROUNDS) })
+            }
+            FeatureRoutes.DEVICE_CARD -> DeviceCardPage(activity, padding = padding)
+            FeatureRoutes.DEVICE_INFO -> DeviceInfoPage(activity, padding = padding)
+            FeatureRoutes.TOP, FeatureRoutes.BOTTOM -> GradientPage(activity, padding, top = route == FeatureRoutes.TOP)
+            FeatureRoutes.RANDOM -> RandomBackgroundPage(activity, padding = padding)
+            FeatureRoutes.COLOR_ADJUSTMENT -> ColorAdjustmentPage(activity, padding, open)
+            FeatureRoutes.APP_SCOPE -> AppScopePage(activity, padding = padding) { open(FeatureRoutes.scope(it)) }
+            else -> when {
+                !scopedPackage.isNullOrBlank() -> AppScopeDetailPage(activity, scopedPackage, padding = padding)
+                !colorPackage.isNullOrBlank() -> AppColorPage(activity, padding, colorPackage, open)
+                else -> Unit
+            }
+        }
+    } }
+}

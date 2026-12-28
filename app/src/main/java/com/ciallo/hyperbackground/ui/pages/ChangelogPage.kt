@@ -27,7 +27,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
+import com.ciallo.hyperbackground.ui.components.AppActionTextButton as TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -53,10 +53,10 @@ private fun UpdateCheckCard(activity: MainActivity, onLatest: (String) -> Unit) 
                 latest = remote
                 onLatest(remote)
                 val isPreview = isPreviewVersion(current)
-                hasUpdate = !isPreview && compareVersions(current, remote) < 0
+                hasUpdate = compareVersions(current, remote) < 0
                 message = when {
-                    isPreview -> "$previewText $remote"
                     hasUpdate -> activity.getString(R.string.update_available, remote)
+                    isPreview -> "$previewText $remote"
                     else -> upToDateText
                 }
             }

@@ -14,17 +14,15 @@
     <string name="background_device">My device</string>
     <string name="background_device_summary">Images, GIF, WebP, MP4 and WebM</string>
     <string name="background_global">Global settings</string>
-    <string name="background_global_summary">Background and colors for all secondary pages</string>
+    <string name="background_global_summary">Background for all secondary pages</string>
     <string name="background_contacts">Contacts &amp; Dialer</string>
     <string name="background_contacts_summary">Background for the Contacts and Dialer main screen</string>
     <string name="background_mms">Messages</string>
     <string name="background_mms_summary">Backgrounds for the Messages home and chat screens, configurable separately</string>
     <string name="background_mms_chat">Messages chats</string>
     <string name="background_mms_chat_summary">Background for the conversation and new message screens</string>
-    <string name="mms_set_home_bg">Set home background</string>
-    <string name="mms_set_chat_bg">Set chat background</string>
-    <string name="mms_export_home">Home background</string>
-    <string name="mms_export_chat">Chat background</string>
+    <string name="mms_set_home_bg">Customize home background</string>
+    <string name="mms_set_chat_bg">Customize chat background</string>
     <string name="contacts_surface_title">Dialpad &amp; list</string>
     <string name="contacts_surface_adapt">Adapt surfaces</string>
     <string name="contacts_surface_adapt_summary">Clear the list\'s solid background and make the dialpad panel translucent</string>
@@ -159,7 +157,7 @@
     <string name="dark">Dark</string>
     <string name="light_text">Light text</string>
     <string name="dark_text">Dark text</string>
-    <string name="module_appearance">Module appearance</string>
+    <string name="module_appearance">Module</string>
     <string name="module_theme">Module theme</string>
     <string name="monet">Monet wallpaper colors</string>
     <string name="theme_color_enabled">Theme colors</string>
@@ -227,12 +225,6 @@
     <string name="changelog_current">Current · %1$s</string>
     <string name="changelog_latest">Latest stable · %1$s</string>
     <string name="changelog_see_github">Notes not bundled locally. Open GitHub Releases to view.</string>
-    <string name="uninstall_notice_title">Warning</string>
-    <string name="uninstall_notice_intro">Before disabling the scope or uninstalling the module, follow these steps in order:</string>
-    <string name="uninstall_notice_step_1">Set both Color mode and Text color back to Follow system.</string>
-    <string name="uninstall_notice_step_2">Run Restart scope once.</string>
-    <string name="uninstall_notice_step_3">Open each secondary page you had mounted once (open all of them if you plan to remove backgrounds) so they revert to default.</string>
-    <string name="uninstall_notice_step_4">Confirm everything looks correct, then disable the scope or uninstall the module.</string>
     <string name="update_dialog_title">New version %1$s available</string>
     <string name="update_dialog_summary">A newer stable release is available. Changelog:</string>
     <string name="update_dialog_update">Update</string>
@@ -244,7 +236,7 @@
     <string name="update_preview">Preview build · latest stable</string>
     <string name="update_latest_stable">Latest stable %1$s</string>
     <string name="update_failed">Update check failed</string>
-    <string name="author">Author · 苍簇</string>
+    <string name="author">Creators</string>
     <string name="coolapk">CoolApk</string>
     <string name="github">GitHub</string>
     <string name="donate">Buy me a coffee</string>
@@ -268,7 +260,7 @@
     <string name="random_mode_boot">On boot only</string>
     <string name="random_mode_both">Manual &amp; boot</string>
     <string name="random_mode_page">On page open (next page)</string>
-    <string name="random_mode_page_hint">Local library is recommended for this mode. An API source may cause a black screen when its response is delayed.</string>
+    <string name="random_mode_page_hint">Apps share one image. Page requests within 15 seconds are combined. The next page uses the new image once ready.</string>
     <string name="random_source_title">Image source</string>
     <string name="random_source_type">Source type</string>
     <string name="random_source_api">Online API</string>
@@ -316,10 +308,6 @@
     <string name="random_fetch_done">Random background updated</string>
     <string name="random_fetch_failed">%1$d of %2$d scopes failed</string>
     <string name="random_no_slots">Select at least one scope first</string>
-    <string name="export_background">Export current image</string>
-    <string name="export_background_summary">Save to gallery (%1$s)</string>
-    <string name="export_no_file">No background to export</string>
-    <string name="export_done">Exported: %1$s</string>
     <string name="config">Configuration</string>
     <string name="settings_entry">Module entry in Settings</string>
     <string name="settings_entry_summary">Add an entry that opens this module to the HyperOS Settings home screen</string>
@@ -342,12 +330,12 @@
         <item>com.android.contacts</item>
         <item>com.android.mms</item>
     </string-array>
-    <string name="settings_card_background">Settings group cards</string>
-    <string name="settings_card_custom">Custom color</string>
+    <string name="settings_card_background">Material customization</string>
+    <string name="settings_card_custom">Solid color</string>
     <string name="settings_card_custom_summary">Customize light and dark cards separately. Applies to Settings home, search and supported subpages without requiring a background image.</string>
     <string name="settings_card_style">Card background style</string>
-    <string name="settings_card_system">System default</string>
-    <string name="settings_card_frost">Frosted</string>
+    <string name="settings_card_system">Follow system</string>
+    <string name="settings_card_frost">Frosted glass</string>
     <string name="settings_card_soft_glass">Soft glass</string>
     <string name="settings_card_light_tint">Light mode frost tint</string>
     <string name="settings_card_dark_tint">Dark mode frost tint</string>
@@ -395,12 +383,12 @@
     <string name="settings_card_import_done">Card configuration imported</string>
     <string name="settings_card_import_failed">Import failed: not a valid card configuration</string>
     <string name="slider_range_hint">Range: %1$s ~ %2$s</string>
-    <string name="nav_dynamic">Dynamic</string>
+    <string name="nav_dynamic">Features</string>
     <string name="dynamic_scope_title">Scope</string>
     <string name="component_scope_title">Component scope</string>
     <string name="component_scope_summary">Choose which component types use the material</string>
     <string name="app_scope_title">App scope</string>
-    <string name="app_scope_summary">Choose which apps use the material</string>
+    <string name="app_scope_summary">Set backgrounds and materials for each app</string>
     <string name="component_scope_types_title">Component types</string>
     <string name="component_group_card">Group cards</string>
     <string name="component_group_card_summary">RecyclerView group decorations in Settings, Security Center and other pages</string>
@@ -424,4 +412,87 @@
     <string name="component_global_wallpaper_unset">Configure a wallpaper in Global settings first</string>
     <string name="app_scope_detail_components_title">Components</string>
     <string name="app_scope_detail_hint">Only component types enabled globally are listed here.</string>
+    <string name="bg_options">Background settings</string>
+    <string name="one_background">Use one background for all apps</string>
+    <string name="bg_parameters">Customize background</string>
+    <string name="apps_heading">Apps</string>
+    <string name="scope_count">Scope</string>
+    <string name="material_label">Material</string>
+    <string name="module_active">Active</string>
+    <string name="module_inactive">Inactive</string>
+    <string name="misc_title">Miscellaneous</string>
+    <string name="auto_check">Check for updates</string>
+    <string name="debug_log">Debug logging</string>
+    <string name="theme_title">Theme</string>
+    <string name="bg_title">Background</string>
+    <string name="per_app">Per-app backgrounds</string>
+    <string name="about_project">Project</string>
+    <string name="settings_card_glass_shape_edge_width">Edge transition width</string>
+    <string name="settings_card_glass_shape_edge_power">Edge sharpness</string>
+    <string name="settings_card_glass_refraction_brightness">Refraction brightness</string>
+    <string name="navigation_bar_style">Navigation bar style</string>
+    <string name="default_option">Default</string>
+    <string name="liquid_glass">Liquid glass</string>
+    <string name="scope_search">Search apps or package names</string>
+    <string name="scope_no_match">No matching apps</string>
+    <string name="slider_input_range">Enter a value from %1$s to %2$s</string>
+    <string name="slider_input_value">Value</string>
+    <string name="blur_effect_cards_section">Cards</string>
+    <string name="blur_effect_interface_section">Interface blur</string>
+    <string name="blur_effect_navigation_bar_section">Bottom bar</string>
+    <string name="blur_effect_settings">Blur effect settings</string>
+    <string name="blur_effect_top_bar_section">Top bar</string>
+    <string name="card_glass_effect">Card blur (experimental)</string>
+    <string name="card_glass_effect_summary">Recommended with a custom wallpaper</string>
+    <string name="glass_effects_master_switch">Enable all blur effects</string>
+    <string name="navigation_bar_glass_effect">Bottom bar blur</string>
+    <string name="top_bar_glass_effect">Top bar blur</string>
+    <string name="transparency">Transparency</string>
+    <string name="ui_glass_blur_radius">Blur radius</string>
+    <string name="ui_glass_effect">Blur effects</string>
+
+    <string name="backup_restore">Backup &amp; Restore</string>
+
+    <string name="feature_color_adjustment">Color adjustment</string>
+    <string name="feature_color_global">Global colors</string>
+    <string name="feature_color_default">Default colors</string>
+
+    <string name="material_sync_hyperlight">Sync HyperLight settings</string>
+    <string name="material_sync_hyperlight_summary">Follow HyperLight’s soft-glass settings in real time. Use the settings below if they can’t be retrieved</string>
+    <string name="material_sync_hyperlight_missing">Check whether HyperLight is installed</string>
+    <string name="material_sync_hyperlight_version">Requires HyperLight 1.2.5 or later</string>
+
+    <string name="material_type">Material type</string>
+    <string name="material_theme_dark">Dark</string>
+    <string name="material_theme_light">Light</string>
+    <string name="material_scope_tab">Scope</string>
+    <string name="material_follow_light">Follow light mode</string>
+    <string name="material_solid_color">Solid color</string>
+    <string name="material_frost_color">Tint</string>
+    <string name="material_glow_size">Glow size</string>
+    <string name="material_glow_intensity">Glow intensity</string>
+    <string name="material_current_type">Current material: %1$s</string>
+
+    <string name="scope_load_failed">Couldn\'t load the app scope. Reopen this page to retry.</string>
+
+    <string name="soft_glass_touch_glow">Touch glow</string>
+    <string name="soft_glass_edge_highlight">Edge highlight</string>
+    <string name="soft_glass_blend_color">Blend color</string>
+    <string name="soft_glass_blur_section">Blur</string>
+
+    <string name="palette_heading">MIUIX palette</string>
+    <string name="palette_enabled">Override MIUIX colors</string>
+    <string name="palette_summary">Override the original color settings</string>
+    <string name="palette_primary">Primary text</string>
+    <string name="palette_secondary">Secondary text</string>
+    <string name="palette_disabled">Disabled text</string>
+    <string name="palette_role_format">%1$s · %2$s</string>
+    <string name="palette_original">Original</string>
+    <string name="palette_reset">Restore original color</string>
+    <string name="palette_app_load_failed">App list failed to load</string>
+    <string name="palette_follow_global">Follow global (%1$s)</string>
+    <string name="palette_mode_restart">Restart the scope after changing color mode</string>
+
+    <string name="list_actions">List operations</string>
+    <string name="color_code">Color code (#RRGGBB or #AARRGGBB)</string>
 </resources>

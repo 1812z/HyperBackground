@@ -1,12 +1,17 @@
+import java.util.Properties
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-val releaseKeystorePath = providers.environmentVariable("HYPERBG_KEYSTORE_PATH").orNull
-val releaseKeystorePassword = providers.environmentVariable("HYPERBG_KEYSTORE_PASSWORD").orNull
-val releaseKeyAlias = providers.environmentVariable("HYPERBG_KEY_ALIAS").orNull
-val releaseKeyPassword = providers.environmentVariable("HYPERBG_KEY_PASSWORD").orNull
+val localSigning = Properties().apply {
+    rootProject.file("signing.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+}
+fun signingValue(key: String) = providers.environmentVariable(key).orNull ?: localSigning.getProperty(key)
+val releaseKeystorePath = signingValue("HYPERBG_KEYSTORE_PATH")
+val releaseKeystorePassword = signingValue("HYPERBG_KEYSTORE_PASSWORD")
+val releaseKeyAlias = signingValue("HYPERBG_KEY_ALIAS")
+val releaseKeyPassword = signingValue("HYPERBG_KEY_PASSWORD")
 val releaseSigningReady = listOf(
     releaseKeystorePath,
     releaseKeystorePassword,
@@ -21,16 +26,20 @@ if (releaseRequested && !releaseSigningReady) {
 
 android {
     namespace = "com.ciallo.hyperbackground"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
 
     defaultConfig {
         applicationId = "com.ciallo.hyperbackground"
         minSdk = 33
-        targetSdk = 35
+        targetSdk = 37
         versionCode = 77
         versionName = "1.4.5-beta2"
-        resourceConfigurations += listOf("en", "zh-rCN")
+
     }
+
+    androidResources { localeFilters += listOf("en", "zh-rCN", "ja", "ru", "tr", "ar", "pt-rBR") }
 
     buildFeatures {
         compose = true
@@ -71,6 +80,11 @@ android {
         }
     }
 
+    lint {
+        // Match HyperIsland. AGP 9.5.3's release lint crashes in FIR on the Compose shell.
+        checkReleaseBuilds = false
+    }
+
     packaging {
         resources.excludes += setOf("META-INF/LICENSE*", "META-INF/NOTICE*")
     }
@@ -88,23 +102,25 @@ tasks.named("preBuild") {
 }
 
 dependencies {
-    implementation("androidx.activity:activity-compose:1.13.0")
-    implementation(platform("androidx.compose:compose-bom:2026.09.00"))
+    implementation("androidx.activity:activity-compose:1.13.1")
+    implementation("org.jetbrains.compose.foundation:foundation-android:1.13.0")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.core:core-ktx:1.19.0")
 
-    implementation("top.yukonga.miuix.kmp:miuix-ui-android:0.9.4")
-    implementation("top.yukonga.miuix.kmp:miuix-preference-android:0.9.4")
-    implementation("top.yukonga.miuix.kmp:miuix-blur-android:0.9.4")
-    implementation("top.yukonga.miuix.kmp:miuix-icons-android:0.9.4")
+    implementation("top.yukonga.miuix.kmp:miuix-ui-android:0.9.5-rc06")
+    implementation("top.yukonga.miuix.kmp:miuix-preference-android:0.9.5-rc06")
+    implementation("top.yukonga.miuix.kmp:miuix-glass-android:0.9.5-rc06")
+    implementation("top.yukonga.miuix.kmp:miuix-blur-android:0.9.5-rc06")
+    implementation("top.yukonga.miuix.kmp:miuix-icons-symbol-android:0.9.5-rc06")
 
-    implementation("org.luckypray:dexkit:2.3.0")
+    implementation("org.luckypray:dexkit:2.3.1")
 
     compileOnly("io.github.libxposed:api:102.0.0")
     implementation("io.github.libxposed:service:102.0.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
+    testImplementation("org.json:json:20261213")
     testImplementation("junit:junit:4.13.2")
     testImplementation("io.github.libxposed:api:102.0.0")
 }

@@ -25,6 +25,7 @@ object CardConfigCodec {
             "card",
             JSONObject().apply {
                 put("backgroundMode", settings.cardBackgroundMode)
+                settings.darkCardBackgroundMode?.let { put("darkBackgroundMode", it) }
                 put("customEnabled", settings.customCardEnabled)
                 put("lightColor", encodeColor(settings.lightCardColor))
                 put("darkColor", encodeColor(settings.darkCardColor))
@@ -52,6 +53,7 @@ object CardConfigCodec {
         val defaults = SettingsAppearanceSettings()
         return SettingsAppearanceSettings(
             cardBackgroundMode = card.optInt("backgroundMode", defaults.cardBackgroundMode),
+            darkCardBackgroundMode = card.optInt("darkBackgroundMode", Int.MIN_VALUE).takeIf { it in CARD_BACKGROUND_SYSTEM..CARD_BACKGROUND_SOFT_GLASS },
             customCardEnabled = card.optBoolean("customEnabled", defaults.customCardEnabled),
             lightCardColor = decodeColor(card.optString("lightColor"), defaults.lightCardColor),
             darkCardColor = decodeColor(card.optString("darkColor"), defaults.darkCardColor),
@@ -72,6 +74,7 @@ object CardConfigCodec {
     ): SettingsAppearanceSettings = target.copy(
         cardBackgroundMode = source.cardBackgroundMode.coerceIn(CARD_BACKGROUND_COLOR, CARD_BACKGROUND_SOFT_GLASS),
         customCardEnabled = source.customCardEnabled,
+        darkCardBackgroundMode = source.darkCardBackgroundMode?.takeIf { it in CARD_BACKGROUND_SYSTEM..CARD_BACKGROUND_SOFT_GLASS },
         lightCardColor = source.lightCardColor,
         darkCardColor = source.darkCardColor,
         lightFrostColor = source.lightFrostColor,
@@ -110,11 +113,19 @@ object CardConfigCodec {
         put("burn", params.burn)
         put("refraction", params.refraction)
         put("edgeThickness", params.edgeThickness)
+        put("shapeEdgeWidth", params.shapeEdgeWidth)
+        put("shapeEdgePower", params.shapeEdgePower)
+        put("reflectionLighten", params.reflectionLighten)
         put("reflection", params.reflection)
         put("directionalLightIntensity", params.directionalLightIntensity)
         put("backgroundSaturation", params.backgroundSaturation)
         put("backgroundBrightness", params.backgroundBrightness)
         put("highlight", params.highlight)
+        put("syncHyperLight", params.syncHyperLight)
+        put("touchGlow", params.touchGlow)
+        put("touchGlowSize", params.touchGlowSize)
+        put("touchGlowIntensity", params.touchGlowIntensity)
+        params.blendColorArgb?.let { put("blendColorArgb", it) }
     }
 
     private fun decodeSoftGlass(raw: JSONObject?): SoftGlassParams {
@@ -130,11 +141,19 @@ object CardConfigCodec {
             burn = raw.optDouble("burn", defaults.burn),
             refraction = raw.optDouble("refraction", defaults.refraction),
             edgeThickness = raw.optDouble("edgeThickness", defaults.edgeThickness),
+            shapeEdgeWidth = raw.optDouble("shapeEdgeWidth", defaults.shapeEdgeWidth),
+            shapeEdgePower = raw.optDouble("shapeEdgePower", defaults.shapeEdgePower),
+            reflectionLighten = raw.optDouble("reflectionLighten", defaults.reflectionLighten),
             reflection = raw.optDouble("reflection", defaults.reflection),
             directionalLightIntensity = raw.optDouble("directionalLightIntensity", defaults.directionalLightIntensity),
             backgroundSaturation = raw.optDouble("backgroundSaturation", defaults.backgroundSaturation),
             backgroundBrightness = raw.optDouble("backgroundBrightness", defaults.backgroundBrightness),
             highlight = raw.optBoolean("highlight", defaults.highlight),
-        )
+            syncHyperLight = raw.optBoolean("syncHyperLight", false),
+            touchGlow = raw.optBoolean("touchGlow", false),
+            touchGlowSize = raw.optString("touchGlowSize").toIntOrNull() ?: defaults.touchGlowSize,
+            touchGlowIntensity = raw.optString("touchGlowIntensity").toIntOrNull() ?: defaults.touchGlowIntensity,
+            blendColorArgb = raw.optString("blendColorArgb").toIntOrNull(),
+        ).normalized()
     }
 }

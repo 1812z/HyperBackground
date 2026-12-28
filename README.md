@@ -86,13 +86,13 @@ HyperBackground 是一个面向 HyperOS 的 LSPosed 背景与外观自定义模�
 
 ### 随机背景
 
-- 通过图片 API 随机拉取背景图，与手动设置的背景互不影响——独立存储 `<slot>.random.bin`，关闭开关即刻恢复手动图。
+- 通过图片 API 随机拉取背景图，与手动设置的背景互不影响——使用两个文件交替缓存共享图片，关闭开关即刻恢复手动图。
 - 图片来源可自定义 API 地址（默认 uapis 随机图片接口），提供图片类别选择；二次元动漫默认强制手机竖图。
 - 作用范围支持设置主页 / 我的设备 / 全局 / 通讯录 / 模块自身背景（拨号盘渲染基准不同，不参与随机），默认折叠为一行、点击展开。
 - 槽位三态：不使用 / 随刷新 / 固定。「固定」的槽位仍显示当前随机图，但跳过「立刻更换」与开机自动换图。
 - 图片来源支持在线 API 与用户导入的本地图库；本地图库提供缩略图预览、多选及个别删除。
 - 换图时机可选「仅手动」「仅开机自动」「手动 + 开机」「打开页面时（下页生效）」。页面模式在当前页后台预取，下次打开同槽位页面时切换。
-- 每个背景通道详情页新增「导出当前图片」，将当前生效背景（随机优先）保存到相册 `Pictures/HyperBackground/`。
+- 自动换图时，参与刷新的应用共享同一张图。打开页面的请求在 15 秒内合并，固定的图片保持不变。
 
 ## 1.4.4
 
@@ -168,26 +168,16 @@ HyperBackground 是一个面向 HyperOS 的 LSPosed 背景与外观自定义模�
 
 ## 签名
 
-从 1.3.6 起，Release APK 使用 GitHub Actions Secrets 注入的私有 PKCS#12 密钥签名，私钥和密码不会进入仓库或源码 ZIP。
-
-1.3.6 起使用的证书 SHA-256：
-
-`A1:75:5A:BE:D4:13:5A:38:17:B0:D8:76:0F:40:BE:A5:D3:B7:00:1B:08:A8:29:EA:1D:3C:DA:90:FB:D4:4F:4B`
-
-由于 1.3.5 及更早版本使用旧签名，首次升级到 1.3.6 或更高版本需要备份配置并卸载旧版；1.3.6 之后的同签名发行版可以覆盖升级。
+此分支本地构建使用独立的 PKCS#12 发布密钥。正式签名与旧版或其他分支不同时不能直接覆盖安装，卸载会清除应用数据。请妥善备份签名文件及配置，详见 [签名说明](docs/signing.md)。
 
 ## 构建环境
 
-- Java 17
-- Android SDK 37
-- Android Build Tools 36.0.0
-- Gradle 9.7.0
-- Android Gradle Plugin 9.3.1
-- Kotlin 2.4.10
-- Compose BOM 2026.08.00
-- Miuix KMP 0.9.3
+- JBR 21，Java 源码级别 17，Android SDK 37.2
+- Gradle 9.9.0，Android Gradle Plugin 9.5.3，Kotlin 2.5.0
+- Compose Foundation 1.13.0，Miuix KMP 0.9.5-rc06，DexKit 2.3.1
 
-Release 本地构建需要提供：
+Windows 下执行 `./gradlew.bat testDebugUnitTest assembleDebug assembleReleaseFast assembleRelease`。
+ReleaseFast 和 Release 共用发布证书。请备份本地密钥和根目录的 `signing.properties`，不要提交。签名参数可写入该文件，或设置同名环境变量（优先）。密钥路径相对 app 目录解析。
 
 - `HYPERBG_KEYSTORE_PATH`
 - `HYPERBG_KEYSTORE_PASSWORD`

@@ -2,9 +2,9 @@ package com.ciallo.hyperbackground.appearance
 
 import android.content.Context
 import android.content.SharedPreferences
-import io.github.libxposed.service.XposedService
+import com.ciallo.hyperbackground.background.config.ConfigManager
 
-const val SETTINGS_APPEARANCE_PREFERENCES = "settings_appearance"
+const val SETTINGS_APPEARANCE_PREFERENCES = com.ciallo.hyperbackground.background.config.BackgroundContract.PREFS
 const val SETTINGS_APPEARANCE_AUTHORITY = "com.ciallo.hyperbackground.settingsappearance"
 
 const val APPEARANCE_SLOT_HOME = "home"
@@ -52,6 +52,7 @@ internal const val KEY_CUSTOM_CARD_ENABLED = "custom_card_enabled"
 internal const val KEY_LIGHT_CARD_COLOR = "light_card_color"
 internal const val KEY_DARK_CARD_COLOR = "dark_card_color"
 internal const val KEY_CARD_BACKGROUND_MODE = "card_background_mode"
+internal const val KEY_DARK_CARD_BACKGROUND_MODE = "dark_card_background_mode"
 internal const val KEY_LIGHT_FROST_COLOR = "light_frost_color"
 internal const val KEY_DARK_FROST_COLOR = "dark_frost_color"
 internal const val KEY_LIGHT_CARD_BLUR = "light_card_blur"
@@ -74,6 +75,7 @@ internal const val KEY_APP_SCOPE_DISABLED = "app_scope_disabled"
 // 软件作用域 × 组件类型：被单独关闭的「组件|包名」集合（默认空 = 该包跟随全局组件开关），
 // 见 [ComponentKeys]。「整包关闭」仍走上面的 KEY_APP_SCOPE_DISABLED，两者是父子关系。
 internal const val KEY_APP_COMPONENT_DISABLED = "app_component_disabled"
+const val CARD_BACKGROUND_SYSTEM = -1
 const val CARD_BACKGROUND_COLOR = 0
 const val CARD_BACKGROUND_FROST = 1
 const val CARD_BACKGROUND_SOFT_GLASS = 2
@@ -82,85 +84,6 @@ internal const val DEFAULT_DARK_CARD_COLOR = -14671580 // #FF202124
 internal const val DEFAULT_LIGHT_FROST_COLOR = 0x66FFFFFF
 internal const val DEFAULT_DARK_FROST_COLOR = 0x661C1C1E
 internal const val DEFAULT_CARD_BLUR = 24
-
-/**
- * 柔光玻璃材质参数（42 参 shader 的自定义通道，语义见 docs/soft-glass-api.md），
- * 默认值对齐 HyperIsland 灵动岛材质。浅色/深色各存一份，深色可整体跟随浅色。
- */
-data class SoftGlassParams(
-    val blurRadiusDp: Int = 35,
-    val softLight: Double = -1.0,
-    val saturation: Double = 0.0,
-    val brightness: Double = 0.0,
-    val darker: Double = 0.0,
-    val transparency: Double = -0.57,
-    val burn: Double = 0.0,
-    val refraction: Double = 0.0,
-    val edgeThickness: Double = 0.8,
-    val reflection: Double = 0.0,
-    val directionalLightIntensity: Double = 1.0,
-    val backgroundSaturation: Double = 0.0,
-    val backgroundBrightness: Double = 0.04,
-    val highlight: Boolean = true,
-)
-
-/** SharedPreferences 不支持嵌套对象，管道符编码为单键字符串，字段顺序固定 14 段。 */
-internal fun SoftGlassParams.encodeSoftGlass(): String = StringBuilder().apply {
-    append(blurRadiusDp)
-    append('|').append(softLight)
-    append('|').append(saturation)
-    append('|').append(brightness)
-    append('|').append(darker)
-    append('|').append(transparency)
-    append('|').append(burn)
-    append('|').append(refraction)
-    append('|').append(edgeThickness)
-    append('|').append(reflection)
-    append('|').append(directionalLightIntensity)
-    append('|').append(backgroundSaturation)
-    append('|').append(backgroundBrightness)
-    append('|').append(if (highlight) 1 else 0)
-}.toString()
-
-internal fun decodeSoftGlass(raw: String?): SoftGlassParams {
-    val defaults = SoftGlassParams()
-    val parts = raw?.split('|') ?: return defaults
-    if (parts.size != 14) return defaults
-    fun decimal(index: Int, fallback: Double): Double =
-        parts[index].toDoubleOrNull()?.coerceIn(-50.0, 50.0) ?: fallback
-    return SoftGlassParams(
-        blurRadiusDp = parts[0].toIntOrNull()?.coerceIn(0, 80) ?: defaults.blurRadiusDp,
-        softLight = decimal(1, defaults.softLight),
-        saturation = decimal(2, defaults.saturation),
-        brightness = decimal(3, defaults.brightness),
-        darker = decimal(4, defaults.darker),
-        transparency = decimal(5, defaults.transparency),
-        burn = decimal(6, defaults.burn),
-        refraction = decimal(7, defaults.refraction),
-        edgeThickness = decimal(8, defaults.edgeThickness),
-        reflection = decimal(9, defaults.reflection),
-        directionalLightIntensity = decimal(10, defaults.directionalLightIntensity),
-        backgroundSaturation = decimal(11, defaults.backgroundSaturation),
-        backgroundBrightness = decimal(12, defaults.backgroundBrightness),
-        highlight = parts[13].toIntOrNull() == 1,
-    )
-}
-
-private fun SoftGlassParams.normalized() = copy(
-    blurRadiusDp = blurRadiusDp.coerceIn(0, 80),
-    softLight = softLight.coerceIn(-50.0, 50.0),
-    saturation = saturation.coerceIn(-50.0, 50.0),
-    brightness = brightness.coerceIn(-50.0, 50.0),
-    darker = darker.coerceIn(-50.0, 50.0),
-    transparency = transparency.coerceIn(-50.0, 50.0),
-    burn = burn.coerceIn(-50.0, 50.0),
-    refraction = refraction.coerceIn(-50.0, 50.0),
-    edgeThickness = edgeThickness.coerceIn(-50.0, 50.0),
-    reflection = reflection.coerceIn(-50.0, 50.0),
-    directionalLightIntensity = directionalLightIntensity.coerceIn(-50.0, 50.0),
-    backgroundSaturation = backgroundSaturation.coerceIn(-50.0, 50.0),
-    backgroundBrightness = backgroundBrightness.coerceIn(-50.0, 50.0),
-)
 
 private const val KEY_TUTORIAL_CARD_ENABLED = "tutorial_card_enabled"
 private const val KEY_TUTORIAL_CARD_TITLE = "tutorial_card_title"
@@ -252,6 +175,7 @@ data class SettingsAppearanceSettings(
     val lightCardColor: Int = DEFAULT_LIGHT_CARD_COLOR,
     val darkCardColor: Int = DEFAULT_DARK_CARD_COLOR,
     val cardBackgroundMode: Int = CARD_BACKGROUND_COLOR,
+    val darkCardBackgroundMode: Int? = null,
     val lightFrostColor: Int = DEFAULT_LIGHT_FROST_COLOR,
     val darkFrostColor: Int = DEFAULT_DARK_FROST_COLOR,
     val lightCardBlur: Int = DEFAULT_CARD_BLUR,
@@ -335,11 +259,26 @@ data class SettingsAppearanceSettings(
     val cosCardSubtitle: String = COS_CARD_DEFAULT_SUBTITLE,
     val cosCardSignature: String = COS_CARD_DEFAULT_SIGNATURE,
     val deviceBackgroundPreload: Boolean = false,
-)
+) {
+    fun cardMaterialType(dark: Boolean): Int = resolveCardMaterialType(
+        customCardEnabled, cardBackgroundMode, darkCardBackgroundMode, cardDarkFollowsLight, dark
+    )
+
+    fun withCardMaterialType(dark: Boolean, type: Int): SettingsAppearanceSettings {
+        require(type in CARD_BACKGROUND_SYSTEM..CARD_BACKGROUND_SOFT_GLASS)
+        if (dark) return copy(darkCardBackgroundMode = type)
+        return copy(
+            customCardEnabled = type != CARD_BACKGROUND_SYSTEM,
+            cardBackgroundMode = if (type == CARD_BACKGROUND_SYSTEM) cardBackgroundMode else type,
+            // Freeze the original shared type for legacy dark profiles before editing light.
+            darkCardBackgroundMode = darkCardBackgroundMode ?: cardMaterialType(false),
+        )
+    }
+}
 
 class SettingsAppearanceStore(context: Context) {
     private val resolver = context.applicationContext.contentResolver
-    private val local = context.getSharedPreferences(SETTINGS_APPEARANCE_PREFERENCES, Context.MODE_PRIVATE)
+    private val local = ConfigManager.get(context)
     var settings: SettingsAppearanceSettings = run {
         migrateStyleRenumber()
         local.toSettingsAppearance()
@@ -364,18 +303,9 @@ class SettingsAppearanceStore(context: Context) {
         settings = local.toSettingsAppearance()
     }
 
-    fun syncRemote(service: XposedService) {
-        val remote = service.getRemotePreferences(SETTINGS_APPEARANCE_PREFERENCES)
-        settings = if (remote.contains(KEY_INITIALIZED)) remote.toSettingsAppearance() else settings
-        remote.writeSettingsAppearance(settings)
-        local.writeSettingsAppearance(settings)
-        notifyChanged()
-    }
-
-    fun update(service: XposedService?, transform: (SettingsAppearanceSettings) -> SettingsAppearanceSettings) {
+    fun update(transform: (SettingsAppearanceSettings) -> SettingsAppearanceSettings) {
         settings = transform(settings).normalized()
         local.writeSettingsAppearance(settings)
-        service?.getRemotePreferences(SETTINGS_APPEARANCE_PREFERENCES)?.writeSettingsAppearance(settings)
         notifyChanged()
     }
 
@@ -406,6 +336,8 @@ internal fun SharedPreferences.toSettingsAppearance() = SettingsAppearanceSettin
     lightCardColor = getInt(KEY_LIGHT_CARD_COLOR, DEFAULT_LIGHT_CARD_COLOR),
     darkCardColor = getInt(KEY_DARK_CARD_COLOR, DEFAULT_DARK_CARD_COLOR),
     cardBackgroundMode = getInt(KEY_CARD_BACKGROUND_MODE, CARD_BACKGROUND_COLOR),
+    darkCardBackgroundMode = if (contains(KEY_DARK_CARD_BACKGROUND_MODE))
+        getInt(KEY_DARK_CARD_BACKGROUND_MODE, CARD_BACKGROUND_SYSTEM).takeIf { it in CARD_BACKGROUND_SYSTEM..CARD_BACKGROUND_SOFT_GLASS } else null,
     lightFrostColor = getInt(KEY_LIGHT_FROST_COLOR, DEFAULT_LIGHT_FROST_COLOR),
     darkFrostColor = getInt(KEY_DARK_FROST_COLOR, DEFAULT_DARK_FROST_COLOR),
     lightCardBlur = getInt(KEY_LIGHT_CARD_BLUR, DEFAULT_CARD_BLUR),
@@ -502,6 +434,7 @@ private fun SettingsAppearanceSettings.normalized() = copy(
     logoScale = logoScale.coerceIn(50, 200),
     lightCardOpacity = lightCardOpacity.coerceIn(0, 100),
     cardBackgroundMode = cardBackgroundMode.coerceIn(CARD_BACKGROUND_COLOR, CARD_BACKGROUND_SOFT_GLASS),
+    darkCardBackgroundMode = darkCardBackgroundMode?.takeIf { it in CARD_BACKGROUND_SYSTEM..CARD_BACKGROUND_SOFT_GLASS },
     lightCardBlur = lightCardBlur.coerceIn(0, 80),
     darkCardBlur = darkCardBlur.coerceIn(0, 80),
     lightSoftGlass = lightSoftGlass.normalized(),
@@ -578,6 +511,7 @@ private fun SharedPreferences.writeSettingsAppearance(value: SettingsAppearanceS
         .putInt(KEY_LIGHT_CARD_COLOR, value.lightCardColor)
         .putInt(KEY_DARK_CARD_COLOR, value.darkCardColor)
         .putInt(KEY_CARD_BACKGROUND_MODE, value.cardBackgroundMode)
+        .apply { value.darkCardBackgroundMode?.let { putInt(KEY_DARK_CARD_BACKGROUND_MODE, it) } ?: remove(KEY_DARK_CARD_BACKGROUND_MODE) }
         .putInt(KEY_LIGHT_FROST_COLOR, value.lightFrostColor)
         .putInt(KEY_DARK_FROST_COLOR, value.darkFrostColor)
         .putInt(KEY_LIGHT_CARD_BLUR, value.lightCardBlur)

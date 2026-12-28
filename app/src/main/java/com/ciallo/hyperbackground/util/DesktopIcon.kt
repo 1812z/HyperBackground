@@ -3,7 +3,7 @@ package com.ciallo.hyperbackground.util
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
-import com.ciallo.hyperbackground.BackgroundContract
+import com.ciallo.hyperbackground.background.config.BackgroundContract
 
 /**
  * 桌面图标开关。

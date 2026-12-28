@@ -17,7 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import com.ciallo.hyperbackground.BackgroundContract
+import com.ciallo.hyperbackground.background.config.BackgroundContract
 import com.ciallo.hyperbackground.BuildConfig
 import com.ciallo.hyperbackground.R
 import com.ciallo.hyperbackground.ui.MainActivity
@@ -25,10 +25,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
+import com.ciallo.hyperbackground.ui.components.AppActionTextButton as TextButton
 import top.yukonga.miuix.kmp.theme.LocalDismissState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
+import com.ciallo.hyperbackground.ui.components.AppDialog
 
 /**
  * 全局更新提示弹窗。挂在最外层容器，App 启动时检查一次：
@@ -43,9 +43,9 @@ fun UpdateAvailableDialog(activity: MainActivity) {
     var latest by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf<List<String>>(emptyList()) }
 
-    // 仅在进程内检查一次；预览版不提示（沿用页面内检查更新的口径）。
+    // 仅在进程内检查一次。
     LaunchedEffect(Unit) {
-        if (isPreviewVersion(current)) return@LaunchedEffect
+        if (!activity.config.getBoolean(BackgroundContract.AUTO_UPDATE, true)) return@LaunchedEffect
         val remote = runCatching { fetchLatestStableVersion() }.getOrNull() ?: return@LaunchedEffect
         if (compareVersions(current, remote) >= 0) return@LaunchedEffect
         val ignored = activity.config.getString(BackgroundContract.UI_IGNORED_UPDATE_VERSION, "") ?: ""
@@ -58,7 +58,7 @@ fun UpdateAvailableDialog(activity: MainActivity) {
         show = true
     }
 
-    WindowDialog(
+    AppDialog(
         title = stringResource(R.string.update_dialog_title, latest),
         summary = stringResource(R.string.update_dialog_summary),
         show = show,

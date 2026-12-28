@@ -1,11 +1,12 @@
 package com.ciallo.hyperbackground
 
+import com.ciallo.hyperbackground.background.config.BackgroundContract
 import android.app.Application
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 import android.util.Log
-import com.ciallo.hyperbackground.util.ConfigManager
+import com.ciallo.hyperbackground.background.config.ConfigManager
 import io.github.libxposed.service.XposedService
 import io.github.libxposed.service.XposedServiceHelper
 import java.util.concurrent.CopyOnWriteArraySet
@@ -76,7 +77,10 @@ class HyperBackgroundApp : Application(), XposedServiceHelper.OnServiceListener 
     override fun onServiceBind(service: XposedService) {
         Log.d(TAG, "Xposed service bound api=${service.apiVersion}")
         xposedService = service
-        Thread({ ConfigManager.get(this).syncToRemote(service) }, "HyperBackground-Sync").start()
+        Thread({
+            runCatching { ConfigManager.get(this).syncToRemote(service) }
+                .onFailure { Log.w(TAG, "Could not synchronize settings and backgrounds", it) }
+        }, "HyperBackground-Sync").start()
         listeners.forEach { it(service) }
     }
 

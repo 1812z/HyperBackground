@@ -2,26 +2,26 @@ package com.ciallo.hyperbackground.appearance
 
 import android.content.Context
 import android.content.SharedPreferences
-import io.github.libxposed.service.XposedService
+import com.ciallo.hyperbackground.background.config.ConfigManager
 
-const val DEVICE_PROFILE_PREFERENCES = "device_profile"
-private const val KEY_DEVICE_PROFILE_INITIALIZED = "initialized"
-private const val KEY_ENABLED = "enabled"
-private const val KEY_MODEL = "model"
-private const val KEY_PROCESSOR = "processor"
-private const val KEY_RAM = "ram"
-private const val KEY_BATTERY = "battery"
-private const val KEY_SCREEN_SIZE = "screen_size"
-private const val KEY_RESOLUTION = "resolution"
-private const val KEY_CAMERA = "camera"
-private const val KEY_CAMERA_FRONT = "camera_front"
-private const val KEY_CAMERA_REAR = "camera_rear"
-private const val KEY_OS_VERSION = "os_version"
-private const val KEY_ANDROID_VERSION = "android_version"
-private const val KEY_STORAGE = "storage"
-private const val KEY_KERNEL = "kernel"
-private const val KEY_BASEBAND = "baseband"
-private const val KEY_HARDWARE = "hardware"
+const val DEVICE_PROFILE_PREFERENCES = com.ciallo.hyperbackground.background.config.BackgroundContract.PREFS
+private const val KEY_DEVICE_PROFILE_INITIALIZED = "profile_initialized"
+private const val KEY_ENABLED = "profile_enabled"
+private const val KEY_MODEL = "profile_model"
+private const val KEY_PROCESSOR = "profile_processor"
+private const val KEY_RAM = "profile_ram"
+private const val KEY_BATTERY = "profile_battery"
+private const val KEY_SCREEN_SIZE = "profile_screen_size"
+private const val KEY_RESOLUTION = "profile_resolution"
+private const val KEY_CAMERA = "profile_camera"
+private const val KEY_CAMERA_FRONT = "profile_camera_front"
+private const val KEY_CAMERA_REAR = "profile_camera_rear"
+private const val KEY_OS_VERSION = "profile_os_version"
+private const val KEY_ANDROID_VERSION = "profile_android_version"
+private const val KEY_STORAGE = "profile_storage"
+private const val KEY_KERNEL = "profile_kernel"
+private const val KEY_BASEBAND = "profile_baseband"
+private const val KEY_HARDWARE = "profile_hardware"
 
 /** Values are presentation overrides for Settings, never changes to system properties. */
 data class DeviceProfileSettings(
@@ -44,7 +44,7 @@ data class DeviceProfileSettings(
 )
 
 class DeviceProfileStore(context: Context) {
-    private val local = context.getSharedPreferences(DEVICE_PROFILE_PREFERENCES, Context.MODE_PRIVATE)
+    private val local = ConfigManager.get(context)
     var settings: DeviceProfileSettings = local.toDeviceProfileSettings()
         private set
 
@@ -52,17 +52,9 @@ class DeviceProfileStore(context: Context) {
         settings = local.toDeviceProfileSettings()
     }
 
-    fun syncRemote(service: XposedService) {
-        val remote = service.getRemotePreferences(DEVICE_PROFILE_PREFERENCES)
-        settings = if (remote.contains(KEY_DEVICE_PROFILE_INITIALIZED)) remote.toDeviceProfileSettings() else settings
-        remote.writeDeviceProfileSettings(settings)
-        local.writeDeviceProfileSettings(settings)
-    }
-
-    fun update(service: XposedService?, transform: (DeviceProfileSettings) -> DeviceProfileSettings) {
+    fun update(transform: (DeviceProfileSettings) -> DeviceProfileSettings) {
         settings = transform(settings)
         local.writeDeviceProfileSettings(settings)
-        service?.getRemotePreferences(DEVICE_PROFILE_PREFERENCES)?.writeDeviceProfileSettings(settings)
     }
 }
 

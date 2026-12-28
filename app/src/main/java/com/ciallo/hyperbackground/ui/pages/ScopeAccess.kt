@@ -1,6 +1,6 @@
 package com.ciallo.hyperbackground.ui.pages
 
-import com.ciallo.hyperbackground.BackgroundContract
+import com.ciallo.hyperbackground.background.config.BackgroundContract
 import com.ciallo.hyperbackground.HyperBackgroundApp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -11,13 +11,15 @@ import kotlinx.coroutines.withContext
  * 作用域由框架侧持有，只能通过 service 查询；service 未绑定（模块未激活）或调用失败时返回空列表，
  * 由调用方决定是展示「未读取到」还是退回模块声明的默认作用域。
  */
-internal suspend fun readScopePackages(): List<String> {
-    val service = HyperBackgroundApp.xposedService ?: return emptyList()
+internal suspend fun readScopePackages(): List<String> =
+    readScopePackagesResult().getOrDefault(emptyList())
+
+internal suspend fun readScopePackagesResult(): Result<List<String>> {
+    val service = HyperBackgroundApp.xposedService ?: return Result.success(emptyList())
     return withContext(Dispatchers.IO) {
-        runCatching { service.getScope() }.getOrNull().orEmpty()
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .distinct()
+        runCatching {
+            service.getScope().orEmpty().map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        }
     }
 }
 

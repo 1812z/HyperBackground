@@ -21,7 +21,6 @@ class AppearanceUiController(context: Context) {
     val appearance: SettingsAppearanceSettings get() = appearanceStore.settings
     val deviceProfile: DeviceProfileSettings get() = deviceProfileStore.settings
 
-    private val service get() = HyperBackgroundApp.xposedService
 
     fun reload() {
         appearanceStore.reload()
@@ -29,11 +28,11 @@ class AppearanceUiController(context: Context) {
     }
 
     fun updateAppearance(transform: (SettingsAppearanceSettings) -> SettingsAppearanceSettings) {
-        appearanceStore.update(service, transform)
+        appearanceStore.update(transform)
     }
 
     fun updateDeviceProfile(transform: (DeviceProfileSettings) -> DeviceProfileSettings) {
-        deviceProfileStore.update(service, transform)
+        deviceProfileStore.update(transform)
     }
 
     /** 导入图片：落盘 + 记录 MIME/版本号；logo 槽位额外保留高级材质模式。返回是否成功。 */
@@ -42,7 +41,7 @@ class AppearanceUiController(context: Context) {
         return runCatching {
             val mime = detectAppearanceMime(appContext, uri)
             val target = copyAppearanceFile(appContext, slot, uri)
-            appearanceStore.update(service) {
+            appearanceStore.update {
                 when (slot) {
                     APPEARANCE_SLOT_HOME -> it.copy(homeMime = mime, homeVersion = target.lastModified())
                     APPEARANCE_SLOT_DEVICE -> it.copy(deviceMime = mime, deviceVersion = target.lastModified())
@@ -63,7 +62,7 @@ class AppearanceUiController(context: Context) {
     fun clearAppearance(slot: String) {
         runCatching {
             appearanceFile(appContext, slot).delete()
-            appearanceStore.update(service) {
+            appearanceStore.update {
                 when (slot) {
                     APPEARANCE_SLOT_HOME -> it.copy(homeEnabled = false, homeMime = "", homeVersion = System.currentTimeMillis())
                     APPEARANCE_SLOT_DEVICE -> it.copy(deviceEnabled = false, deviceMime = "", deviceVersion = System.currentTimeMillis())

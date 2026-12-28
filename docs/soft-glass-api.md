@@ -111,13 +111,16 @@ view.setMiBackgroundBlurMode(0)
 | 索引 | 名称/用途 | 当前项目基线 | 说明 |
 |---|---|---|---|
 | 0–3 | 亮度曲线 | 0 / 2 / 0.5 / 0.8 | ROM 相关，勿按旧表硬编码 |
-| 4 | softLight | 0.15 | 项目调参通道 |
+| 4 | softLight | 0.15 | 基准 × (1 + 调节量 / 10) |
 | 5 | saturation | 2.4 | 项目基线 |
 | 6–7 | brightness / darker | 0.3 / 0.2 | 项目基线 |
 | 8–10 | 内层辅助 | 0 / 0 / 0 | 项目基线 |
 | 11–16 | tint/inner layer | 0 | 卡片实现清零 |
-| 17–20 | color/shape | 1.36 / 1 / 72 / 3.8 | 形状和颜色基线 |
-| 21–24 | edge/reflection | 80 / 1000 / 1.2 / 0.6 | 边缘与反射 |
+| 17–18 | color | 1.36 / 1 | 颜色基线 |
+| 19–20 | shapeEdgeWidth / shapeEdgePower | 72 / 3.8 | 边缘过渡宽度、边缘锐度，百分比调整 |
+| 21–22 | edge | 80 / 1000 | 边缘厚度与基线 |
+| 23 | reflectionLighten | 1.2 | 折射亮度，基准 × (1 + 调节量 / 10)，允许负值 |
+| 24 | reflection | 0.6 | 反射强度 |
 | 25–31 | directional light | -0.4 / 0.6 / -0.8 / 1.8 / 1.2 / 1 / 1.1764706 | 定向光 |
 | 32 | refraction | 0 | 由配置调整；不是通用 IOR 定义 |
 | 33–35 | background/burn | 0 / 0 / 0 | 背景采样与灼烧 |
