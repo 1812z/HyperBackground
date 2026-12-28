@@ -426,6 +426,8 @@
     <string name="module_inactive">Inactive</string>
     <string name="misc_title">Miscellaneous</string>
     <string name="auto_check">Check for updates</string>
+    <string name="debug_mode">Debug mode</string>
+    <string name="home_debug_enabled">Debug logging is on. Tap to turn it off.</string>
     <string name="debug_log">Debug logging</string>
     <string name="theme_title">Theme</string>
     <string name="bg_title">Background</string>

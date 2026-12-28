@@ -120,10 +120,11 @@ internal fun ModuleConfigCard(activity: MainActivity) {
             )
             listOf(Triple(BackgroundContract.AUTO_UPDATE, R.string.auto_check, true),
                 Triple(BackgroundContract.DEBUG, R.string.debug_log, false)).forEach { (key, label, default) ->
-                var enabled by remember(key) { mutableStateOf(activity.config.getBoolean(key, default)) }
+                var enabled by remember(key, activity.revision) { mutableStateOf(activity.config.getBoolean(key, default)) }
                 PreferenceSwitch(title = stringResource(label), summary = null, icon = if (label == R.string.auto_check) MiuixIcons.Symbol.Update.imageVector else MiuixIcons.Symbol.Tune.imageVector, checked = enabled, onCheckedChange = {
                     enabled = it
                     activity.config.edit().putBoolean(key, it).apply()
+                    if (key == BackgroundContract.DEBUG) activity.refreshUi()
                 })
             }
         }

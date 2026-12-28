@@ -418,6 +418,8 @@
     <string name="module_inactive">未激活</string>
     <string name="misc_title">杂项</string>
     <string name="auto_check">检查更新</string>
+    <string name="debug_mode">调试模式</string>
+    <string name="home_debug_enabled">已开启调试日志，点击关闭</string>
     <string name="debug_log">调试日志</string>
     <string name="theme_title">主题</string>
     <string name="bg_title">背景</string>

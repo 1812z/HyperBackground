@@ -29,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -70,6 +71,7 @@ fun HomePage(
     val sayingEnabled = remember(revision) {
         activity.config.getBoolean(BackgroundContract.UI_SAYING_ENABLED, true)
     }
+    val debugEnabled = remember(revision) { activity.config.getBoolean(BackgroundContract.DEBUG, false) }
     LazyColumn(
         modifier.fillMaxSize(),
         contentPadding = PaddingValues(
@@ -80,6 +82,14 @@ fun HomePage(
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        if (debugEnabled) {
+            item(key = "debug-warning") {
+                DebugWarningCard {
+                    activity.config.edit().putBoolean(BackgroundContract.DEBUG, false).apply()
+                    activity.refreshUi()
+                }
+            }
+        }
         item(key = "module-summary") {
             ModuleStatusCard(activity, onOpenBackground)
             PreferenceVisibility(sayingEnabled) {
@@ -90,6 +100,41 @@ fun HomePage(
         item {
             SectionTitle(stringResource(R.string.apps_heading))
             AppEntries(activity, onOpenBackground)
+        }
+    }
+}
+
+@Composable
+private fun DebugWarningCard(onClick: () -> Unit) {
+    val light = MiuixTheme.colorScheme.background.luminance() > 0.5f
+    val background = if (light) Color(0xFFFFF3D6) else Color(0xFF3A2D12)
+    val content = if (light) Color(0xFF704D00) else Color(0xFFFFD978)
+    AppCard(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.defaultColors(color = background, contentColor = content),
+        showIndication = true,
+        onClick = onClick,
+        glassOnCustomSurface = true,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(18.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(MiuixIcons.Symbol.Error1.imageVector, contentDescription = null, tint = content, modifier = Modifier.size(24.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = stringResource(R.string.debug_mode),
+                    color = content,
+                    style = MiuixTheme.textStyles.headline1,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = stringResource(R.string.home_debug_enabled),
+                    color = content.copy(alpha = 0.82f),
+                    style = MiuixTheme.textStyles.body2,
+                )
+            }
         }
     }
 }
