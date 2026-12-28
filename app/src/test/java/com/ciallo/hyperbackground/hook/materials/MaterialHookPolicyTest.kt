@@ -5,6 +5,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MaterialHookPolicyTest {
+    @Test fun sheetMaskHookDoesNotRequirePageBlur() {
+        fun policy(scoped: Boolean) = MaterialHookPolicy.resolve(
+            scoped, true, false, false, false, false, false, sheetMaterial = true)
+        assertEquals(MaterialHookPolicy(true, true, false), policy(true))
+        assertEquals(MaterialHookPolicy(false, false, false), policy(false))
+    }
+
     @Test fun allDisabledDoesNotSelectAnyMaterialFamily() {
         assertEquals(MaterialHookPolicy(false, false, false), MaterialHookPolicy.resolve(
             scoped = true, customCard = false, topButtonMaterial = false,

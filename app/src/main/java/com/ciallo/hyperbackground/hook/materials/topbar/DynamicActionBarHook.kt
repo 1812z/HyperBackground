@@ -68,6 +68,7 @@ internal object DynamicActionBarHook {
 
     private val owned = Collections.synchronizedMap(WeakHashMap<ViewGroup, WeakReference<State>>())
     private data class State(val blur: View, var original: Drawable? = null, var cleared: Boolean = false,
+                             val scroll: TopBarScroll = TopBarScroll(), var replacesMask: Boolean = false,
                              var lastRadius: Float = -1f, var lastHeight: Int = -1, var lastAlpha: Float = 0f)
 
     /** 每个 ActionBarContainer 的按钮浮动钉住状态；failed 后不再重试，避免每帧刷日志。 */
@@ -165,6 +166,7 @@ internal object DynamicActionBarHook {
             { domain.isCurrent(token) }, { discoverMask(type, loader) }) { members ->
             maskAlpha = members.field
             installPainter(type, token, members.method)
+            runCatching { hookScroll(type) }
             attachExisting(type)
         }
         if (maskAlpha == null) attachExisting(type) // existing button-only hosts, native mask until verified
@@ -186,7 +188,7 @@ internal object DynamicActionBarHook {
                     bar?.takeIf { owned.containsKey(it) }?.let(::update)
                     // Some MIUIX builds inline the mask painter into onDraw. Keep the rest of
                     // their drawing intact and suppress only the mask's animated alpha here.
-                    if (painterIsOnDraw && bar != null && enabled() && !com.ciallo.hyperbackground.hook.materials.dialog.SheetMaterialOwner.owns(bar) && owned.containsKey(bar)) {
+                    if (painterIsOnDraw && bar != null && suppressNativeMask(bar)) {
                         val alpha = maskAlpha!!
                         val original = alpha.getFloat(bar)
                         try {
@@ -204,7 +206,33 @@ internal object DynamicActionBarHook {
             domain.hook(module, painter).setExceptionMode(ExceptionMode.PROTECTIVE)
                 .setId("dynamic-topbar:mask").intercept { chain ->
                     val bar = chain.thisObject as? ViewGroup
-                    if (bar != null && enabled() && !com.ciallo.hyperbackground.hook.materials.dialog.SheetMaterialOwner.owns(bar) && owned.containsKey(bar)) null else chain.proceed()
+                    if (bar != null && suppressNativeMask(bar)) null else chain.proceed()
+                }
+        }
+    }
+
+    private fun suppressNativeMask(bar: ViewGroup) = owned[bar]?.get()?.replacesMask == true
+
+    // R8 renames the nested pre/post scroll callbacks. Match only unique signatures
+    // on the verified MIUIX container so each bar tracks its own scrolling child.
+    private fun hookScroll(type: Class<*>) {
+        val i = Integer.TYPE
+        val a = IntArray::class.java
+        for (signature in listOf(arrayOf(View::class.java, i, i, a, i, a),
+            arrayOf(View::class.java, i, i, i, i, i, a, a))) {
+            val method = type.declaredMethods.singleOrNull {
+                it.returnType == Void.TYPE && it.parameterTypes.contentEquals(signature)
+            } ?: continue
+            domain.hook(module, method).setExceptionMode(ExceptionMode.PROTECTIVE)
+                .setId("dynamic-topbar:scroll-" + signature.size).intercept { chain ->
+                    val result = chain.proceed()
+                    val bar = chain.thisObject as? ViewGroup
+                    val target = chain.getArg(0) as? View
+                    if (bar != null && target != null) owned[bar]?.get()?.let { state ->
+                        state.scroll.bind(target)
+                        bar.invalidate()
+                    }
+                    result
                 }
         }
     }
@@ -590,7 +618,11 @@ internal object DynamicActionBarHook {
 
     private fun update(bar: ViewGroup) {
         val state = ensure(bar)
-        if (!enabled() || com.ciallo.hyperbackground.hook.materials.dialog.SheetMaterialOwner.owns(bar)) {
+        state.replacesMask = false
+        val sheets = com.ciallo.hyperbackground.hook.materials.dialog.SheetMaterialOwner
+        val sheet = sheets.owns(bar)
+        val active = if (sheet) sheets.owns(bar, requireApplied = true) else enabled()
+        if (!active) {
             if (state.cleared) {
                 if (getPrimary?.invoke(bar) == null) setPrimary?.invoke(bar, state.original)
                 state.cleared = false
@@ -599,7 +631,7 @@ internal object DynamicActionBarHook {
             hide(state)
             return
         }
-        val clear = HookRuntime.preferences().getBoolean(BackgroundContract.UI_TOP_CLEAR_ENABLED, false)
+        val clear = !sheet && HookRuntime.preferences().getBoolean(BackgroundContract.UI_TOP_CLEAR_ENABLED, false)
         // Do not remove the native fill unless its mask painter has been identified too.
         if (maskAlpha == null) return
         val native = getPrimary?.invoke(bar) as? Drawable
@@ -612,9 +644,10 @@ internal object DynamicActionBarHook {
 
         val strength = HookRuntime.preferences().getInt(BackgroundContract.UI_TOP_BLUR_STRENGTH, 10).coerceIn(0, 100)
         val opacity = HookRuntime.preferences().getInt(BackgroundContract.UI_TOP_BLUR_OPACITY, 100).coerceIn(0, 100)
-        val fraction = (maskAlpha?.getFloat(bar) ?: 0f).coerceIn(0f, 1f)
+        val fraction = state.scroll.fraction(bar) ?: (maskAlpha?.getFloat(bar) ?: 0f).coerceIn(0f, 1f)
         val radius = if (clear) 0f else min(strength * bar.resources.displayMetrics.density, bar.height * .5f)
         val alpha = if (clear) 0f else fraction * opacity / 100f
+        state.replacesMask = true
         if (radius <= 0f || bar.height <= 0) {
             hide(state)
             return

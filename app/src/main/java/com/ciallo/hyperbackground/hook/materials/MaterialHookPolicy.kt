@@ -11,11 +11,12 @@ internal data class MaterialHookPolicy(val card: Boolean, val top: Boolean, val 
             topBlur: Boolean,
             bottomClear: Boolean,
             bottomGradient: Boolean,
+            sheetMaterial: Boolean = false,
         ) = MaterialHookPolicy(
             card = scoped && customCard,
             top = scoped && (
                 topClear || (topBlur && !(bottomGradient && !bottomClear)) ||
-                    topButtonMaterial
+                    topButtonMaterial || (customCard && sheetMaterial)
                 ),
             bottom = scoped && (bottomClear || bottomGradient),
         )

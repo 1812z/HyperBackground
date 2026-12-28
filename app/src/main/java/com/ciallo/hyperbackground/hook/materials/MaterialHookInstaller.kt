@@ -9,6 +9,7 @@ import com.ciallo.hyperbackground.appearance.KEY_CUSTOM_CARD_ENABLED
 import com.ciallo.hyperbackground.appearance.KEY_DARK_CARD_BACKGROUND_MODE
 import com.ciallo.hyperbackground.appearance.KEY_CARD_DARK_FOLLOWS_LIGHT
 import com.ciallo.hyperbackground.appearance.KEY_CARD_BACKGROUND_MODE
+import com.ciallo.hyperbackground.appearance.KEY_COMPONENT_BOTTOM_SHEET
 import com.ciallo.hyperbackground.appearance.KEY_COMPONENT_TOP_BAR_BUTTON
 import com.ciallo.hyperbackground.appearance.KEY_APP_SCOPE_DISABLED
 import com.ciallo.hyperbackground.appearance.KEY_APP_COMPONENT_DISABLED
@@ -47,6 +48,7 @@ internal class MaterialHookInstaller {
                 topBlur = topBlur,
                 bottomClear = bottomClear,
                 bottomGradient = bottomGradient,
+                sheetMaterial = palette.anyEnabledFor(packageName, ComponentKeys.BOTTOM_SHEET),
             )
             val calendar = packageName == "com.android.calendar"
             reconcileDomain(MaterialHookDomains.card, policy.card, {
@@ -97,7 +99,7 @@ internal class MaterialHookInstaller {
                 DynamicBottomGradientHook::clearForDisable)
         }
         val gatingKeys = setOf(
-            KEY_CUSTOM_CARD_ENABLED, KEY_CARD_BACKGROUND_MODE, KEY_DARK_CARD_BACKGROUND_MODE, KEY_CARD_DARK_FOLLOWS_LIGHT, KEY_COMPONENT_TOP_BAR_BUTTON,
+            KEY_CUSTOM_CARD_ENABLED, KEY_CARD_BACKGROUND_MODE, KEY_DARK_CARD_BACKGROUND_MODE, KEY_CARD_DARK_FOLLOWS_LIGHT, KEY_COMPONENT_TOP_BAR_BUTTON, KEY_COMPONENT_BOTTOM_SHEET,
             KEY_APP_SCOPE_DISABLED, KEY_APP_COMPONENT_DISABLED,
             BackgroundContract.UI_TOP_CLEAR_ENABLED, BackgroundContract.UI_TOP_BLUR_ENABLED,
             BackgroundContract.UI_BOTTOM_CLEAR_ENABLED, BackgroundContract.UI_BOTTOM_GRADIENT_ENABLED,

@@ -23,12 +23,15 @@ internal object SheetMaterialOwner {
     private val owners = WeakHashMap<ViewGroup, Watch>()
     /** Shared renderers may not create another backdrop inside a sheet claimed here.
      * Disabling the independent sheet switch leaves ordinary component rules in place. */
-    fun owns(view: View): Boolean {
+    fun owns(view: View, requireApplied: Boolean = false): Boolean {
         if(owners.isEmpty() || !MaterialHookDomains.card.isActive ||
             !palette.forContext(view.context).enabledFor(HookRuntime.targetPackage,ComponentKeys.BOTTOM_SHEET)) return false
         var node: View?=view
         while(node!=null) {
-            if(node is ViewGroup && owners.containsKey(node)) return true
+            if(node is ViewGroup) {
+                val watch = owners[node]
+                if (watch != null) return !requireApplied || watch.hasSurface(node)
+            }
             node=node.parent as? View
         }
         return false
@@ -164,6 +167,7 @@ internal object SheetMaterialOwner {
             copy.forEach { (v,s) -> s.restore(v) }
         }
         override fun onGlobalLayout() { refresh() }
+        fun hasSurface(panel: ViewGroup) = states[panel]?.isCurrent(panel) == true
         fun markNativeChanged() { nativeDirty=true }
         fun repairIfNativeChanged() {
             val panel=ref.get() ?: return
