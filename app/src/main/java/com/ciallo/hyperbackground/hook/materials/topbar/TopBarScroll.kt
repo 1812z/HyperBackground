@@ -2,10 +2,51 @@ package com.ciallo.hyperbackground.hook.materials.topbar
 
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import java.lang.ref.WeakReference
 import java.lang.reflect.Method
 
-internal class TopBarScroll {
+internal class TopBarScroll : ViewTreeObserver.OnPreDrawListener, View.OnAttachStateChangeListener {
+    private var barRef: WeakReference<View>? = null
+    private var observer: ViewTreeObserver? = null
+    private var previous: Float? = null
+
+    fun observe(bar: View) {
+        if (barRef?.get() === bar) return
+        barRef = WeakReference(bar)
+        bar.addOnAttachStateChangeListener(this)
+        if (bar.isAttachedToWindow) onViewAttachedToWindow(bar)
+    }
+
+    override fun onViewAttachedToWindow(v: View) {
+        observer = v.viewTreeObserver.also { it.addOnPreDrawListener(this) }
+    }
+
+    override fun onViewDetachedFromWindow(v: View) {
+        observer?.takeIf { it.isAlive }?.removeOnPreDrawListener(this)
+        observer = null
+        previous = null
+    }
+
+    fun dispose(bar: View) {
+        onViewDetachedFromWindow(bar)
+        bar.removeOnAttachStateChangeListener(this)
+        barRef = null
+    }
+
+    // MIUIX can settle a header without dispatching nested scroll callbacks.
+    // Observe frames already scheduled by the window, never start a polling loop.
+    override fun onPreDraw(): Boolean {
+        val bar = barRef?.get() ?: return true
+        if (!bar.isShown) return true
+        val current = runCatching { fraction(bar) }.getOrNull()
+        if (current != previous) {
+            previous = current
+            bar.invalidate()
+        }
+        return true
+    }
+
     private var target: WeakReference<View>? = null
     private var child: WeakReference<View>? = null
     private val location = IntArray(2)

@@ -230,6 +230,7 @@ internal object DynamicActionBarHook {
                     val target = chain.getArg(0) as? View
                     if (bar != null && target != null) owned[bar]?.get()?.let { state ->
                         state.scroll.bind(target)
+                        state.scroll.observe(bar)
                         bar.invalidate()
                     }
                     result
@@ -388,6 +389,7 @@ internal object DynamicActionBarHook {
             runCatching {
                 if (state.cleared && getPrimary?.invoke(bar) == null) setPrimary?.invoke(bar, state.original)
             }
+            state.scroll.dispose(bar)
             runCatching { hide(state) }
             if (state.blur.parent === bar) runCatching { bar.removeView(state.blur) }
             bar.invalidate()
