@@ -112,6 +112,12 @@
 >
 > **从其他分支迁移**　同包名但签名不同的 APK 无法直接覆盖安装。卸载会清除应用数据，请先备份配置和原始素材。
 
+## 项目文档
+
+- [材质、壁纸与作用域设置](docs/dynamic-adaptation-guide.md)
+- [适配开发规范](docs/development-guidelines.md) · [组件职责与适配入口](docs/miuix-component-adaptations.md)
+- [柔光玻璃 API](docs/soft-glass-api.md)
+
 ## 🔄 检查更新
 
 默认在打开模块时检查 [最新正式版](https://github.com/1812z/HyperBackground/releases/latest)。选择「更新」会打开发布页，下载 APK 后手动安装。选择「取消」会忽略该版本的自动提醒，仍可在更新日志页手动检查。
