@@ -498,6 +498,16 @@ internal object StandaloneCardHooks {
         if (reason != null) {
             return null
         }
+        // Settings draws its mode illustrations as rounded backgrounds. Soft glass
+        // would replace the light illustration with a sample of the wallpaper.
+        if (colors.mode == CARD_BACKGROUND_SOFT_GLASS &&
+            HookRuntime.targetPackage == "com.android.settings" && view.id > 0
+        ) {
+            when (runCatching { view.resources.getResourceEntryName(view.id) }.getOrNull()) {
+                "light_mode_view", "dark_mode_view",
+                "light_mode_outer_view", "dark_mode_outer_view" -> return null
+            }
+        }
         return CardSurfaceDetector.key(view)
     }
 

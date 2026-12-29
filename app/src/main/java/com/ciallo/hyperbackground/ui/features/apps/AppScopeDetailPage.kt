@@ -1,6 +1,10 @@
 package com.ciallo.hyperbackground.ui.features.apps
 
-import com.ciallo.hyperbackground.ui.components.PreferenceVisibility
+import com.ciallo.hyperbackground.ui.features.FeatureRoutes
+import com.ciallo.hyperbackground.ui.features.FeatureLink
+import com.ciallo.hyperbackground.ui.features.background.BackgroundDetailPage
+import com.ciallo.hyperbackground.ui.features.material.BackgroundModeCard
+import com.ciallo.hyperbackground.ui.features.material.MiuixPaletteCard
 import com.ciallo.hyperbackground.ui.features.featureIcon
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -52,6 +56,35 @@ private val COMPONENT_TEXT = mapOf(
         (R.string.component_layout_cleanup to R.string.component_layout_cleanup_summary),
 )
 
+@Composable
+internal fun AppScopeDetailPage(
+    activity: MainActivity,
+    packageName: String,
+    padding: PaddingValues,
+    open: (String) -> Unit,
+) {
+    BackgroundDetailPage(
+        activity, padding = padding, slot = BackgroundContract.settingsSlotForApp(packageName),
+        revision = activity.revision, openGlobal = { open(FeatureRoutes.BACKGROUNDS) },
+    ) {
+        item {
+            SectionTitle(stringResource(R.string.app_colors))
+            BackgroundModeCard(activity, packageName)
+        }
+        item { MiuixPaletteCard(activity, packageName) }
+        item {
+            SectionTitle(stringResource(R.string.app_scope_detail_components_title))
+            AppCard(Modifier.fillMaxWidth()) {
+                FeatureLink(R.string.app_components, FeatureRoutes.APP_COMPONENTS + packageName, open)
+                if (packageName == BackgroundContract.PACKAGE_SETTINGS) {
+                    FeatureLink(R.string.device_card_title, FeatureRoutes.DEVICE_CARD, open)
+                    FeatureLink(R.string.device_info_title, FeatureRoutes.DEVICE_INFO, open)
+                }
+            }
+        }
+    }
+}
+
 /**
  * 「软件作用域」详情页：针对单个作用域应用，逐组件控制它启用哪些动态适配。
  *
@@ -62,7 +95,7 @@ private val COMPONENT_TEXT = mapOf(
  * 「全局壁纸」与材质组件同构，但同名开关在「组件作用域」页也存在，两层是父子关系。
  */
 @Composable
-fun AppScopeDetailPage(
+internal fun AppComponentsPage(
     activity: MainActivity,
     packageName: String,
     modifier: Modifier = Modifier,
@@ -71,28 +104,10 @@ fun AppScopeDetailPage(
     val appearance = activity.appearance
     val appSlot = BackgroundContract.settingsSlotForApp(packageName)
     val revision = activity.revision
-    val unified = remember(revision) { activity.config.getBoolean(BackgroundContract.UNIFIED, false) }
     val globalWallpaperReady = remember(appSlot, revision) { activity.config.currentBackgroundFile(appSlot).isFile }
     val components = ComponentKeys.ALL.filter { appearance.componentEnabled(it) }
 
     FeatureList(modifier, padding) {
-        item(key = "app-background") {
-            PreferenceVisibility(!unified) {
-                AppCard(Modifier.fillMaxWidth()) {
-                    com.ciallo.hyperbackground.ui.components.BackgroundSourceSettings(
-                        activity, appSlot,
-                        sourceTitle = stringResource(if (appSlot == BackgroundContract.MMS) R.string.background_source_home else R.string.background_source_title),
-                        title = stringResource(R.string.bg_parameters),
-                        summary = scopedAppLabel(activity, packageName))
-                    if (appSlot == BackgroundContract.MMS) {
-                        com.ciallo.hyperbackground.ui.components.BackgroundSourceSettings(
-                            activity, BackgroundContract.MMS_CHAT,
-                            sourceTitle = stringResource(R.string.background_source_chat),
-                            title = stringResource(R.string.mms_set_chat_bg))
-                    }
-                }
-            }
-        }
         if (components.isEmpty()) {
             item {
                 SectionTitle(stringResource(R.string.app_scope_detail_components_title))

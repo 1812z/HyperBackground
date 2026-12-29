@@ -202,7 +202,7 @@ private class TintBackdrop(private val color: Color) : Backdrop {
  * 与顶栏分段条同款材质：`puredThinGlass` + 主题描边，`shading = false`（主体由材质层提供）。
  * 调用方需把控件自身背景设为 [Color.Transparent]，否则会盖住这层玻璃。
  *
- * 只能在 [BarBackdropContent] 之外使用（顶栏或固定头部），在录制子树内会形成采样环。
+ * 在 [BarBackdropContent] 内使用时只能采样独立壁纸层，避免采样自身。
  */
 @Composable
 internal fun Modifier.glassPill(

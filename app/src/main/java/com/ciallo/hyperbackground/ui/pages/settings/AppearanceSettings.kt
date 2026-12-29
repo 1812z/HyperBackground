@@ -2,6 +2,8 @@ package com.ciallo.hyperbackground.ui.pages.settings
 
 import com.ciallo.hyperbackground.ui.components.BackgroundSourceSettings
 import com.ciallo.hyperbackground.ui.components.PreferenceVisibility
+import com.ciallo.hyperbackground.ui.components.LocalWallpaperCardBackdrop
+import com.ciallo.hyperbackground.ui.theme.LocalCardGlassSettings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -59,7 +61,7 @@ internal fun ModuleAppearanceCard(
         Column {
             PreferenceDropdown(
                 title = stringResource(R.string.module_theme),
-                icon = MiuixIcons.Symbol.Theme.imageVector,
+                icon = MiuixIcons.Symbol.DisplayBrightness.imageVector,
                 summary = null,
                 items = themes,
                 selectedIndex = themeMode.coerceIn(themes.indices),
@@ -75,7 +77,7 @@ internal fun ModuleAppearanceCard(
             PreferenceVisibility(themeColorEnabled) {
                 PreferenceSwitch(
                     title = stringResource(R.string.monet),
-                    icon = MiuixIcons.Symbol.Theme.imageVector,
+                    icon = MiuixIcons.Symbol.SystemPersonalization.imageVector,
                     summary = stringResource(R.string.monet_summary),
                     checked = monet,
                     onCheckedChange = onMonet,
@@ -102,16 +104,21 @@ internal fun ModuleAppearanceCard(
                 },
             )
             BackgroundSourceSettings(activity = activity)
-            var cardOpacity by remember(activity.cardOpacity) { mutableFloatStateOf(activity.cardOpacity * 100f) }
-            SliderPreference(
-                label = stringResource(R.string.card_opacity),
-                value = cardOpacity,
-                range = 0f..100f,
-                suffix = "%",
-                defaultValue = 100f,
-                onValueChange = { cardOpacity = it },
-                onValueChangeFinished = { activity.updateCardOpacity(it / 100f) },
-            )
+            // Glass cards multiply the component opacity by the tint strength.
+            val showCardOpacity = LocalWallpaperCardBackdrop.current == null ||
+                LocalCardGlassSettings.current.tintStrength > 0f
+            PreferenceVisibility(showCardOpacity) {
+                var cardOpacity by remember(activity.cardOpacity) { mutableFloatStateOf(activity.cardOpacity * 100f) }
+                SliderPreference(
+                    label = stringResource(R.string.card_opacity),
+                    value = cardOpacity,
+                    range = 0f..100f,
+                    suffix = "%",
+                    defaultValue = 100f,
+                    onValueChange = { cardOpacity = it },
+                    onValueChangeFinished = { activity.updateCardOpacity(it / 100f) },
+                )
+            }
             PreferenceDropdown(
                 title = stringResource(R.string.navigation_bar_style),
                 icon = MiuixIcons.Symbol.Sidebar.imageVector,

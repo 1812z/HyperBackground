@@ -122,10 +122,8 @@ fun AboutPage(
         item {
             SectionTitle(stringResource(R.string.about_project))
             AppCard(Modifier.fillMaxWidth()) {
-                SettingsActionWithArrow(title = stringResource(R.string.auto_check), icon = MiuixIcons.Symbol.Update.imageVector, summary = stringResource(R.string.github_releases),
-                    onClick = onOpenChangelog)
-                SettingsActionWithArrow(title = stringResource(R.string.changelog), icon = MiuixIcons.Symbol.Update.imageVector, onClick = onOpenChangelog)
-                SettingsAction(title = stringResource(R.string.github), endIcon = MiuixIcons.Symbol.Link.imageVector, endIconSize = 26.dp, icon = MiuixIcons.Symbol.Info.imageVector, summary = "1812z/HyperBackground",
+                SettingsActionWithArrow(title = stringResource(R.string.changelog), icon = MiuixIcons.Symbol.Document.imageVector, onClick = onOpenChangelog)
+                SettingsAction(title = stringResource(R.string.github), endIcon = MiuixIcons.Symbol.Link.imageVector, endIconSize = 26.dp, icon = MiuixIcons.Symbol.HtmlViewer.imageVector, summary = "1812z/HyperBackground",
                     onClick = { activity.openUrl("https://github.com/1812z/HyperBackground") })
             }
         }

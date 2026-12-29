@@ -9,7 +9,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.widthIn
 import top.yukonga.miuix.kmp.glass.GlassNavigationBar
 import top.yukonga.miuix.kmp.glass.GlassNavigationItem
-import top.yukonga.miuix.kmp.basic.NavigationItem
+import top.yukonga.miuix.kmp.basic.Badge
+import top.yukonga.miuix.kmp.basic.Text
+import com.ciallo.hyperbackground.ui.features.apps.LocalScopeApps
 import com.ciallo.hyperbackground.ui.components.LiquidGlassNavigationBar
 import com.ciallo.hyperbackground.R
 import kotlinx.coroutines.launch
@@ -39,11 +41,15 @@ internal fun MainActivity.RootBottomBar(pagerState: PagerState, enabled: Boolean
     val navigationBarGlass = LocalNavigationBarGlassSettings.current
     val navigationBarGlassEnabled = isGlassEnabled(navigationBarGlass)
     val pagerScope = rememberCoroutineScope()
+    val count = LocalScopeApps.current.apps?.count { it.packageName !in appearance.disabledAppScopes }
+    val badge: (@Composable () -> Unit)? = if (count == null) null else {
+        { Badge { Text(count.toString()) } }
+    }
     val destinations = listOf(
-        RootDestination(MiuixIcons.Symbol.HomeScreen.imageVector, R.string.nav_home),
-        RootDestination(MiuixIcons.Symbol.GridView.imageVector, R.string.nav_dynamic),
-        RootDestination(MiuixIcons.Symbol.Settings.imageVector, R.string.nav_settings),
-        RootDestination(MiuixIcons.Symbol.Info.imageVector, R.string.nav_about),
+        GlassNavigationItem(icon = MiuixIcons.Symbol.HomeScreen.imageVector, label = stringResource(R.string.nav_home)),
+        GlassNavigationItem(icon = MiuixIcons.Symbol.ControlCenter.imageVector, label = stringResource(R.string.nav_dynamic)),
+        GlassNavigationItem(icon = MiuixIcons.Symbol.GridView.imageVector, label = stringResource(R.string.apps_heading), badge = badge),
+        GlassNavigationItem(icon = MiuixIcons.Symbol.Settings.imageVector, label = stringResource(R.string.nav_settings)),
     )
     val backdrop = if (navigationBarGlassEnabled) barBackdrop() else null
     val surface = MiuixTheme.colorScheme.surface
@@ -63,7 +69,8 @@ internal fun MainActivity.RootBottomBar(pagerState: PagerState, enabled: Boolean
                     selected = pagerState.currentPage == index,
                     onClick = { onSelect(index) },
                     icon = destination.icon,
-                    label = stringResource(destination.title),
+                    label = destination.label.orEmpty(),
+                    badge = destination.badge,
                     enabled = enabled,
                 )
             }
@@ -82,7 +89,8 @@ internal fun MainActivity.RootBottomBar(pagerState: PagerState, enabled: Boolean
                     selected = pagerState.currentPage == index,
                     onClick = { onSelect(index) },
                     icon = destination.icon,
-                    label = stringResource(destination.title),
+                    label = destination.label.orEmpty(),
+                    badge = destination.badge,
                     enabled = enabled,
                 )
             }
@@ -90,9 +98,7 @@ internal fun MainActivity.RootBottomBar(pagerState: PagerState, enabled: Boolean
         2 -> GlassNavigationBar(
             selectedIndex = pagerState.currentPage.coerceAtMost(destinations.lastIndex),
             onSelect = onSelect,
-            items = destinations.map { destination ->
-                GlassNavigationItem(icon = destination.icon, label = stringResource(destination.title))
-            },
+            items = destinations,
             backdrop = backdrop,
             material = uiGlassMaterial(GlassNavigationBarDefaults.material(), navigationBarGlass),
             modifier = Modifier
@@ -102,10 +108,7 @@ internal fun MainActivity.RootBottomBar(pagerState: PagerState, enabled: Boolean
         else -> LiquidGlassNavigationBar(
             selectedIndex = pagerState.settledPage.coerceAtMost(destinations.lastIndex),
             onTabSelected = onSelect,
-            items = destinations.map { destination ->
-                val label = destination.title
-                NavigationItem(icon = destination.icon, label = stringResource(label))
-            },
+            items = destinations,
             backdrop = backdrop,
             blurRadius = navigationBarGlass.blurRadiusDp,
             tintStrength = navigationBarGlass.tintStrength,
@@ -113,5 +116,3 @@ internal fun MainActivity.RootBottomBar(pagerState: PagerState, enabled: Boolean
         )
     }
 }
-
-private data class RootDestination(val icon: ImageVector, val title: Int)

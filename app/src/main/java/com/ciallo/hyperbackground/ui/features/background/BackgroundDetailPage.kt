@@ -2,6 +2,7 @@ package com.ciallo.hyperbackground.ui.features.background
 
 import com.ciallo.hyperbackground.background.config.BackgroundSourceMode
 import com.ciallo.hyperbackground.ui.components.BackgroundSourceSettings
+import com.ciallo.hyperbackground.ui.components.BackgroundSourceDropdown
 import com.ciallo.hyperbackground.ui.components.PreferenceVisibility
 import com.ciallo.hyperbackground.ui.features.featureIcon
 import androidx.compose.foundation.layout.Column
@@ -40,12 +41,14 @@ fun BackgroundDetailPage(
     slot: String,
     revision: Int,
     openGlobal: () -> Unit,
+    beforeBackground: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {},
 ) {
     val config = activity.config
     val unified = remember(revision) { config.getBoolean(BackgroundContract.UNIFIED, false) }
     FeatureList(modifier, padding) {
+        beforeBackground()
         item(key = "background-selection") {
-            SectionTitle(stringResource(R.string.bg_options))
+            SectionTitle(stringResource(R.string.bg_title))
             PreferenceVisibility(unified) {
             AppCard(Modifier.fillMaxWidth()) {
                 com.ciallo.hyperbackground.ui.components.SettingsActionWithArrow(
@@ -53,6 +56,12 @@ fun BackgroundDetailPage(
                     icon = featureIcon(R.string.one_background), summary = stringResource(R.string.background_global_summary),
                     onClick = openGlobal,
                 )
+                if (slot == BackgroundContract.MMS) {
+                    BackgroundSourceDropdown(activity, slot, stringResource(R.string.background_source_home), enabled = false)
+                    BackgroundSourceDropdown(activity, BackgroundContract.MMS_CHAT, stringResource(R.string.background_source_chat), enabled = false)
+                } else {
+                    BackgroundSourceDropdown(activity, slot, enabled = false)
+                }
             }
             }
             PreferenceVisibility(!unified) {

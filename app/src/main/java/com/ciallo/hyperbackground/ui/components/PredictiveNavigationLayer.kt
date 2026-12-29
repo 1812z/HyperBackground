@@ -2,15 +2,12 @@ package com.ciallo.hyperbackground.ui.components
 
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -42,7 +39,10 @@ internal class PredictiveNavigationLayerState internal constructor(internal val 
     val isCommitting: Boolean get() = backPhase == BackPhase.Committing || isRemovingLayer
     internal val isRemovingLayer: Boolean get() = backPhase == BackPhase.RemovingLayer
 
-    val progress = Animatable(0f)
+    private var startOffset = 0f
+    private var startDepth = 1f
+    private var startIntensity = 1f
+    val progress = Animatable(if (initiallyVisible) 0f else 1f)
     val backdropIntensity = Animatable(if (initiallyVisible) 1f else 0f)
     val backgroundDepth = Animatable(if (initiallyVisible) 1f else 0f)
     internal var isLayerComposed by mutableStateOf(false)
@@ -55,6 +55,9 @@ internal class PredictiveNavigationLayerState internal constructor(internal val 
         val target = if (visible) 1f else 0f
         val duration = if (visible) LAYER_ENTER_DURATION else LAYER_EXIT_DURATION
         coroutineScope {
+            launch {
+                progress.animateTo(1f - target, tween(duration, easing = FastOutSlowInEasing))
+            }
             launch {
                 backdropIntensity.animateTo(
                     target,
@@ -70,19 +73,24 @@ internal class PredictiveNavigationLayerState internal constructor(internal val 
         }
     }
 
-    internal suspend fun trackBack(token: Long, progress: Float) {
+    internal suspend fun trackBack(token: Long, progress: Float, maxTranslationPercent: Long) {
         if (isCommitting) return
         if (!isBackActive || trackingToken != token) {
             trackingToken = token
+            startOffset = this.progress.value
+            startDepth = backgroundDepth.value
+            startIntensity = backdropIntensity.value
             motion.reset(progress)
         } else {
             motion.update(progress)
         }
         backPhase = BackPhase.Tracking
-        this.progress.snapTo(progress)
+        // Continue from the current slide position if back interrupts entry or cancellation.
+        val travel = progress * predictiveTranslationFraction(maxTranslationPercent)
+        this.progress.snapTo(startOffset + (1f - startOffset) * travel)
         val smoothProgress = smootherStep(progress)
-        backdropIntensity.snapTo(predictiveEffectIntensity(smoothProgress))
-        backgroundDepth.snapTo(1f - smoothProgress)
+        backdropIntensity.snapTo(startIntensity * predictiveEffectIntensity(smoothProgress))
+        backgroundDepth.snapTo(startDepth * (1f - smoothProgress))
     }
 
     internal suspend fun cancelBack(token: Long) {
@@ -115,21 +123,23 @@ internal class PredictiveNavigationLayerState internal constructor(internal val 
         if (isCommitting) return
         backPhase = BackPhase.Committing
         try {
+            val fraction = predictiveTranslationFraction(maxTranslationPercent)
+            val gestureProgress = progress.value / fraction
             val targetProgress = predictiveExitProgress(maxTranslationPercent)
             val duration = predictiveSettleDuration(
-                progress = progress.value,
+                progress = gestureProgress,
                 maxTranslationPercent = maxTranslationPercent,
             )
             val settleEasing = predictiveSettleEasing(
-                releaseVelocity = motion.releaseVelocity(),
-                currentProgress = progress.value,
+                releaseVelocity = motion.releaseVelocity() * (1f - startOffset),
+                currentProgress = gestureProgress,
                 targetProgress = targetProgress,
                 durationMillis = duration,
             )
             coroutineScope {
                 launch {
                     progress.animateTo(
-                        targetProgress,
+                        1f,
                         tween(duration, easing = settleEasing),
                     )
                 }
@@ -147,7 +157,7 @@ internal class PredictiveNavigationLayerState internal constructor(internal val 
             withContext(NonCancellable) {
                 // Keep the foreground offscreen until its composition has been disposed.
                 if (isRemovingLayer) snapshotFlow { !isLayerComposed }.first { it }
-                progress.snapTo(0f)
+                progress.snapTo(if (isRemovingLayer) 1f else 0f)
                 motion.reset()
                 backPhase = BackPhase.Idle
             }
@@ -181,7 +191,7 @@ internal fun PredictiveNavigationBackHandler(
             events.collect { event ->
                 if (token != null && dispatch.accepts(token)) {
                     hadProgress = true
-                    state.trackBack(token, event.progress)
+                    state.trackBack(token, event.progress, maxTranslationPercent)
                 }
             }
         } catch (cancelled: CancellationException) {
@@ -211,36 +221,14 @@ internal fun PredictiveNavigationBackHandler(
 internal fun PredictiveNavigationLayer(
     visible: Boolean,
     state: PredictiveNavigationLayerState,
-    maxTranslationPercent: Long,
     modifier: Modifier = Modifier,
     backgroundState: PredictiveNavigationLayerState? = null,
     content: @Composable () -> Unit,
 ) {
     if (state.isRemovingLayer) return
-    // A newly pushed visit can already be visible on its first composition. The Boolean
-    // overload starts it at the destination in that case. Only restored visits start settled.
-    val visibility = remember(state) { MutableTransitionState(state.initiallyVisible) }
-    visibility.targetState = visible
-    AnimatedVisibility(
-        visibleState = visibility,
-        modifier = modifier
-            .fillMaxSize()
-            .predictiveNavigationTransform(
-                foregroundState = state,
-                backgroundState = backgroundState,
-                maxTranslationPercent = maxTranslationPercent,
-            ),
-        enter = slideInHorizontally(
-            tween(LAYER_ENTER_DURATION, easing = FastOutSlowInEasing),
-        ) { it },
-        exit = if (state.isBackActive) {
-            ExitTransition.None
-        } else {
-            slideOutHorizontally(
-                tween(LAYER_EXIT_DURATION, easing = FastOutSlowInEasing),
-            ) { it }
-        },
-    ) {
+    val onScreen by remember(state) { derivedStateOf { state.progress.value < 1f } }
+    if (!visible && !onScreen) return
+    Box(modifier.fillMaxSize().predictiveNavigationTransform(state, backgroundState)) {
         DisposableEffect(state) {
             state.isLayerComposed = true
             onDispose { state.isLayerComposed = false }
@@ -276,12 +264,13 @@ internal fun Modifier.predictiveNavigationBackground(
 private fun Modifier.predictiveNavigationTransform(
     foregroundState: PredictiveNavigationLayerState,
     backgroundState: PredictiveNavigationLayerState?,
-    maxTranslationPercent: Long,
 ): Modifier = graphicsLayer {
+    // Cropped wallpaper can draw outside the moving page and cover the previous route.
+    clip = true
     val progress = foregroundState.progress.value.coerceAtLeast(0f)
     val depth = backgroundState?.backgroundDepth?.value?.coerceIn(0f, 1f) ?: 0f
     translationX = -size.width * depth * BACKGROUND_PARALLAX +
-        size.width * progress * predictiveTranslationFraction(maxTranslationPercent)
+        size.width * progress
     scaleX = 1f - depth * BACKGROUND_SCALE_REDUCTION
     scaleY = scaleX
 }

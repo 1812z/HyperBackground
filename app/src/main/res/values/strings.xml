@@ -532,4 +532,11 @@
     <string name="random_page_interval">Minimum interval</string>
     <string name="random_interval_minutes">%1$d min</string>
     <string name="random_interval_hours">%1$d hr</string>
+    <string name="app_colors">Color settings</string>
+    <string name="app_components">Customize components</string>
+    <string name="scope_enable_all">Enable all</string>
+    <string name="scope_disable_all">Disable all</string>
+    <string name="scope_filter_all">All</string>
+    <string name="scope_filter_system">System apps</string>
+    <string name="scope_filter_user">User apps</string>
 </resources>

@@ -37,7 +37,7 @@ fun SettingsOverview(activity: MainActivity, modifier: Modifier, padding: Paddin
             SectionTitle(stringResource(R.string.misc_title))
             UiCard(activity, Modifier.fillMaxWidth()) {
                 SettingsActionWithArrow(title = stringResource(R.string.misc_title),
-                    icon = MiuixIcons.Symbol.Settings.imageVector, onClick = { open(ShellRoutes.MISC) })
+                    icon = MiuixIcons.Symbol.MoreSettings.imageVector, onClick = { open(ShellRoutes.MISC) })
             }
         }
         item {
@@ -47,13 +47,22 @@ fun SettingsOverview(activity: MainActivity, modifier: Modifier, padding: Paddin
                     icon = MiuixIcons.Symbol.Theme.imageVector, onClick = { open(ShellRoutes.THEME) })
                 LanguageCard(activity)
                 SettingsActionWithArrow(title = stringResource(R.string.backup_restore),
-                    icon = MiuixIcons.Symbol.Share.imageVector, onClick = { open(ShellRoutes.BACKUP) })
+                    icon = MiuixIcons.Symbol.Backup.imageVector, onClick = { open(ShellRoutes.BACKUP) })
+                SettingsActionWithArrow(title = stringResource(R.string.auto_check), icon = MiuixIcons.Symbol.Update.imageVector, summary = stringResource(R.string.github_releases),
+                    onClick = { open(ShellRoutes.CHANGELOG) })
             }
         }
         item {
             SectionTitle(stringResource(R.string.saying_settings))
             UiCard(activity, Modifier.fillMaxWidth()) {
-                SettingsActionWithArrow(title = stringResource(R.string.saying_settings), icon = MiuixIcons.Symbol.Community.imageVector, onClick = { open(ShellRoutes.QUOTE) })
+                SettingsActionWithArrow(title = stringResource(R.string.saying_settings), icon = MiuixIcons.Symbol.QuotationMarks.imageVector, onClick = { open(ShellRoutes.QUOTE) })
+            }
+        }
+        item {
+            SectionTitle(stringResource(R.string.nav_about))
+            UiCard(activity, Modifier.fillMaxWidth()) {
+                SettingsActionWithArrow(title = stringResource(R.string.nav_about),
+                    icon = MiuixIcons.Symbol.Info.imageVector, onClick = { open(ShellRoutes.ABOUT) })
             }
         }
     }

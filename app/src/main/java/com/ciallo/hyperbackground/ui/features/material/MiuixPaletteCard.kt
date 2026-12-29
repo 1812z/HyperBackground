@@ -15,6 +15,7 @@ import com.ciallo.hyperbackground.appearance.MiuixPaletteConfig
 import com.ciallo.hyperbackground.appearance.MiuixPaletteConfig.Entry
 import com.ciallo.hyperbackground.appearance.MiuixPaletteConfig.Role
 import com.ciallo.hyperbackground.ui.MainActivity
+import com.ciallo.hyperbackground.ui.features.featureIcon
 import com.ciallo.hyperbackground.ui.components.*
 import top.yukonga.miuix.kmp.basic.BasicComponent
 
@@ -32,13 +33,13 @@ internal fun MiuixPaletteCard(activity: MainActivity, packageName: String? = nul
     }
     var editing by remember(packageName) { mutableStateOf<Entry?>(null) }
 
-    SectionTitle(stringResource(R.string.palette_heading))
+    if (packageName == null) SectionTitle(stringResource(R.string.palette_heading))
     AppCard(Modifier.fillMaxWidth()) {
         if (packageName == null) {
             PreferenceSwitch(
                 title = stringResource(R.string.palette_enabled),
                 summary = stringResource(R.string.palette_summary),
-                icon = null,
+                icon = featureIcon(R.string.palette_enabled),
                 checked = enabled,
                 onCheckedChange = {
                     enabled = it
@@ -51,7 +52,7 @@ internal fun MiuixPaletteCard(activity: MainActivity, packageName: String? = nul
             PreferenceDropdown(
                 title = stringResource(R.string.palette_enabled),
                 summary = stringResource(R.string.palette_scope_summary),
-                icon = null,
+                icon = featureIcon(R.string.palette_enabled),
                 items = listOf(stringResource(R.string.palette_follow_global, if (enabled) on else off), off, on),
                 selectedIndex = mode,
                 onSelectedIndexChange = {

@@ -18,9 +18,11 @@ import com.ciallo.hyperbackground.ui.MainActivity
 import com.ciallo.hyperbackground.ui.components.LocalRootBottomBarPadding
 import com.ciallo.hyperbackground.ui.features.FeatureOverview
 import com.ciallo.hyperbackground.ui.imageVector
-import com.ciallo.hyperbackground.ui.pages.AboutPage
-import com.ciallo.hyperbackground.ui.pages.DECLARED_SCOPE_PACKAGES
+import com.ciallo.hyperbackground.ui.features.apps.AppScopePage
+import com.ciallo.hyperbackground.ui.features.apps.ScopeActions
+import com.ciallo.hyperbackground.ui.features.FeatureRoutes
 import com.ciallo.hyperbackground.ui.pages.HomePage
+import com.ciallo.hyperbackground.ui.pages.DECLARED_SCOPE_PACKAGES
 import com.ciallo.hyperbackground.ui.pages.readScopePackages
 import com.ciallo.hyperbackground.ui.pages.settings.RestartScopesDialog
 import kotlinx.coroutines.launch
@@ -30,7 +32,7 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.*
 
 @Composable
-internal fun MainActivity.RootPages(open: (String) -> Unit, active: Boolean, pagerState: PagerState) {
+internal fun MainActivity.RootPages(open: (String) -> Unit, pagerState: PagerState) {
     val bottomPadding = PaddingValues(bottom = LocalRootBottomBarPadding.current)
     val scope = rememberCoroutineScope()
     var showRestartDialog by remember { mutableStateOf(false) }
@@ -60,12 +62,7 @@ internal fun MainActivity.RootPages(open: (String) -> Unit, active: Boolean, pag
                             }
                         },
                     ) { padding, scrollModifier ->
-                        HomePage(
-                            modifier = scrollModifier,
-                            padding = padding,
-                            revision = revision,
-                            onOpenBackground = open,
-                        )
+                        HomePage(scrollModifier, padding, revision, open)
                     }
                     1 -> PageScaffold(
                         title = getString(R.string.nav_dynamic),
@@ -74,6 +71,13 @@ internal fun MainActivity.RootPages(open: (String) -> Unit, active: Boolean, pag
                         FeatureOverview(this@RootPages, scrollModifier, padding, open)
                     }
                     2 -> PageScaffold(
+                        title = getString(R.string.apps_heading),
+                        actions = { Box { ScopeActions(this@RootPages) } },
+                        bottomPadding = bottomPadding,
+                    ) { padding, scrollModifier ->
+                        AppScopePage(this@RootPages, scrollModifier, padding) { open(FeatureRoutes.scope(it)) }
+                    }
+                    3 -> PageScaffold(
                         title = getString(R.string.nav_settings),
                         bottomPadding = bottomPadding,
                         actions = {
@@ -85,11 +89,6 @@ internal fun MainActivity.RootPages(open: (String) -> Unit, active: Boolean, pag
                         com.ciallo.hyperbackground.ui.pages.SettingsOverview(
                             this@RootPages, scrollModifier, padding, open)
                     }
-                    else -> AboutPage(
-                        activity = this@RootPages, padding = bottomPadding,
-                        onOpenChangelog = { open(ShellRoutes.CHANGELOG) },
-                        active = active && pagerState.settledPage == page,
-                    )
                 }
             }
         RestartScopesDialog(

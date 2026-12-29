@@ -24,13 +24,14 @@ internal fun FeatureDetail(activity: MainActivity, route: String, open: (String)
         }
         return
     }
+    val componentsPackage = route.takeIf { it.startsWith(FeatureRoutes.APP_COMPONENTS) }?.removePrefix(FeatureRoutes.APP_COMPONENTS)
     val scopedPackage = route.takeIf { it.startsWith(FeatureRoutes.SCOPE_DETAIL) }?.removePrefix(FeatureRoutes.SCOPE_DETAIL)
     val colorPackage = route.takeIf { it.startsWith(FeatureRoutes.COLOR_APP) }?.removePrefix(FeatureRoutes.COLOR_APP)
     val wallpaperPackage = route.takeIf { it.startsWith(FeatureRoutes.APP_BACKGROUND) }
         ?.removePrefix(FeatureRoutes.APP_BACKGROUND)
         ?.takeIf { BackgroundContract.isAppSlot(BackgroundContract.appSlot(it)) }
     val appPackage = scopedPackage ?: colorPackage ?: wallpaperPackage
-    val title = if (appPackage != null) scopedAppLabel(activity, appPackage) else stringResource(when (route) {
+    val title = if (componentsPackage != null) stringResource(R.string.app_components) else if (appPackage != null) scopedAppLabel(activity, appPackage) else stringResource(when (route) {
         FeatureRoutes.BACKGROUNDS -> R.string.bg_title
         FeatureRoutes.SETTINGS_APP -> R.string.nav_settings
         FeatureRoutes.SETTINGS_HOME -> R.string.background_home
@@ -49,7 +50,7 @@ internal fun FeatureDetail(activity: MainActivity, route: String, open: (String)
 
     key(route) { DetailPageScaffold(title, back) { padding ->
         when (route) {
-            FeatureRoutes.BACKGROUNDS -> BackgroundsPage(activity, padding, open)
+            FeatureRoutes.BACKGROUNDS -> BackgroundsPage(activity, padding)
             FeatureRoutes.SETTINGS_APP -> FeatureList(padding = padding) {
                 item { AppCard(Modifier.fillMaxWidth()) {
                     FeatureLink(R.string.background_home, FeatureRoutes.SETTINGS_HOME, open)
@@ -71,11 +72,12 @@ internal fun FeatureDetail(activity: MainActivity, route: String, open: (String)
             FeatureRoutes.DEVICE_INFO -> DeviceInfoPage(activity, padding = padding)
             FeatureRoutes.TOP, FeatureRoutes.BOTTOM -> GradientPage(activity, padding, top = route == FeatureRoutes.TOP)
             FeatureRoutes.RANDOM -> RandomBackgroundPage(activity, padding = padding)
-            FeatureRoutes.COLOR_ADJUSTMENT -> ColorAdjustmentPage(activity, padding, open)
+            FeatureRoutes.COLOR_ADJUSTMENT -> ColorAdjustmentPage(activity, padding)
             FeatureRoutes.CARD_CUSTOMIZATION -> CardCustomizationPage(activity, padding)
             FeatureRoutes.APP_SCOPE -> AppScopePage(activity, padding = padding) { open(FeatureRoutes.scope(it)) }
             else -> when {
-                !scopedPackage.isNullOrBlank() -> AppScopeDetailPage(activity, scopedPackage, padding = padding)
+                !componentsPackage.isNullOrBlank() -> AppComponentsPage(activity, componentsPackage, padding = padding)
+                !scopedPackage.isNullOrBlank() -> AppScopeDetailPage(activity, scopedPackage, padding, open)
                 wallpaperPackage != null -> BackgroundDetailPage(
                     activity, padding = padding, slot = BackgroundContract.settingsSlotForApp(wallpaperPackage),
                     revision = activity.revision, openGlobal = { open(FeatureRoutes.BACKGROUNDS) },

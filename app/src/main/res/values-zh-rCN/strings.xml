@@ -524,4 +524,11 @@
     <string name="random_page_interval">最小换图间隔</string>
     <string name="random_interval_minutes">%1$d 分钟</string>
     <string name="random_interval_hours">%1$d 小时</string>
+    <string name="app_colors">颜色设置</string>
+    <string name="app_components">组件自定义</string>
+    <string name="scope_enable_all">一键开启全部</string>
+    <string name="scope_disable_all">一键关闭全部</string>
+    <string name="scope_filter_all">全部</string>
+    <string name="scope_filter_system">系统应用</string>
+    <string name="scope_filter_user">用户应用</string>
 </resources>

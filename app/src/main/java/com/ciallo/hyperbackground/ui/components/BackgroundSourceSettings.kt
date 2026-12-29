@@ -35,6 +35,7 @@ internal fun BackgroundSourceDropdown(
     slot: String,
     title: String = stringResource(R.string.background_source_title),
     icon: ImageVector? = featureIcon(R.string.bg_title),
+    enabled: Boolean = true,
 ) {
     val config = activity.config
     val revision = activity.revision
@@ -49,6 +50,7 @@ internal fun BackgroundSourceDropdown(
     }
     PreferenceDropdown(
         title = title,
+        enabled = enabled,
         summary = null,
         icon = icon,
         items = modes.map { mode ->

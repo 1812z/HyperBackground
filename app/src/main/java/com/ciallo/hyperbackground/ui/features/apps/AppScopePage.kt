@@ -3,7 +3,13 @@ package com.ciallo.hyperbackground.ui.features.apps
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.AdaptiveIconDrawable
@@ -49,6 +55,9 @@ import com.ciallo.hyperbackground.ui.MainActivity
 import com.ciallo.hyperbackground.ui.features.FeatureList
 import com.ciallo.hyperbackground.ui.components.SectionTitle
 import com.ciallo.hyperbackground.ui.components.AppCard
+import com.ciallo.hyperbackground.ui.components.LocalSharedPageWallpaper
+import com.ciallo.hyperbackground.ui.components.glassPill
+import com.ciallo.hyperbackground.ui.theme.isGlassEnabled
 import io.github.libxposed.service.XposedService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -79,44 +88,18 @@ fun AppScopePage(
     padding: PaddingValues = PaddingValues(0.dp),
     onOpenApp: (packageName: String) -> Unit = {},
 ) {
-    val context = LocalContext.current
     val appearance = activity.appearance
-    var moduleActive by remember { mutableStateOf(HyperBackgroundApp.isModuleActive()) }
-    var reloadToken by remember { mutableIntStateOf(0) }
-    var scopedApps by remember { mutableStateOf<List<ScopedApp>?>(null) }
-    var loadFailed by remember { mutableStateOf(false) }
-
-    // 作用域列表由 LSPosed service 持有，服务绑定 / 断开时都要重读。
-    // addServiceListener 注册时会立即回调一次当前状态，所以首帧也能拿到数据。
-    DisposableEffect(Unit) {
-        val listener: (XposedService?) -> Unit = { service ->
-            moduleActive = service != null
-            reloadToken++
-        }
-        HyperBackgroundApp.addServiceListener(listener)
-        onDispose { HyperBackgroundApp.removeServiceListener(listener) }
-    }
-
-    LaunchedEffect(reloadToken) {
-        if (!moduleActive) {
-            scopedApps = null
-            loadFailed = false
-            return@LaunchedEffect
-        }
-        loadFailed = false
-        readScopePackagesResult().fold(
-            onSuccess = { packages ->
-                scopedApps = withContext(Dispatchers.IO) { loadScopedApps(context, packages) }
-            },
-            onFailure = { loadFailed = true },
-        )
-    }
-
-    val apps = scopedApps
+    val (moduleActive, apps, loadFailed) = LocalScopeApps.current
     var query by rememberSaveable { mutableStateOf("") }
-    val filtered = remember(apps, query) {
+    var system by rememberSaveable { mutableStateOf(false) }
+    var user by rememberSaveable { mutableStateOf(false) }
+    val filtered = remember(apps, query, system, user) {
         val term = query.trim()
-        apps.orEmpty().filter { it.label.contains(term, true) || it.packageName.contains(term, true) }
+        apps.orEmpty().filter { app ->
+            val matchesType = (!system && !user) || (system && app.isSystem == true) ||
+                (user && app.isSystem == false)
+            matchesType && (app.label.contains(term, true) || app.packageName.contains(term, true))
+        }
     }
     FeatureList(modifier, padding) {
         if (moduleActive && !apps.isNullOrEmpty()) {
@@ -125,6 +108,19 @@ fun AppScopePage(
                     label = stringResource(R.string.scope_search), query = query,
                     onQueryChange = { query = it }, onCancel = { query = "" },
                 )
+            }
+            item(key = "scope-filters") {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ScopeFilter(stringResource(R.string.scope_filter_all), !system && !user) {
+                        system = false
+                        user = false
+                    }
+                    ScopeFilter(stringResource(R.string.scope_filter_system), system) { system = it }
+                    ScopeFilter(stringResource(R.string.scope_filter_user), user) { user = it }
+                }
             }
         }
         when {
@@ -200,6 +196,31 @@ fun AppScopePage(
 }
 
 @Composable
+private fun ScopeFilter(label: String, selected: Boolean, onChange: (Boolean) -> Unit) {
+    val colors = MiuixTheme.colorScheme
+    // Inside the scrolling capture, sample only the independent wallpaper layer.
+    val backdrop = if (isGlassEnabled()) LocalSharedPageWallpaper.current?.backdrop else null
+    val shape = RoundedCornerShape(50)
+    val surface = if (backdrop != null) {
+        Modifier.glassPill(backdrop).clip(shape).then(
+            if (selected) Modifier.background(colors.primary.copy(alpha = 0.72f)) else Modifier
+        )
+    } else {
+        Modifier.clip(shape).background(if (selected) colors.primary else colors.surfaceContainer)
+    }
+    Text(
+        text = label,
+        modifier = surface
+            .toggleable(value = selected, role = Role.Checkbox, onValueChange = onChange)
+            .padding(horizontal = 18.dp, vertical = 10.dp),
+        color = if (selected) colors.onPrimary else colors.onSurfaceContainer,
+        fontSize = MiuixTheme.textStyles.footnote1.fontSize,
+        fontWeight = FontWeight.Medium,
+        maxLines = 1,
+    )
+}
+
+@Composable
 private fun AppScopeIcon(app: ScopedApp) {
     val bitmap = app.icon ?: return
     Image(
@@ -224,6 +245,7 @@ internal class ScopedApp(
     val packageName: String,
     val label: String,
     val icon: ImageBitmap?,
+    val isSystem: Boolean?,
 )
 
 /**
@@ -250,6 +272,9 @@ internal fun loadScopedApps(context: Context, packages: List<String>): List<Scop
             }.getOrNull()
             ScopedApp(
                 packageName = packageName,
+                isSystem = info?.let {
+                    (it.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0
+                },
                 label = info
                     ?.let { runCatching { manager.getApplicationLabel(it).toString() }.getOrNull() }
                     ?.takeIf { it.isNotBlank() }
@@ -285,4 +310,45 @@ private fun Drawable.toAppIconBitmap(size: Int): Bitmap {
     val inset = (size * 18f / 108f).roundToInt()
     val cropped = Bitmap.createBitmap(full, inset, inset, size - inset * 2, size - inset * 2)
     return Bitmap.createScaledBitmap(cropped, size, size, true)
+}
+
+internal data class ScopeApps(val active: Boolean, val apps: List<ScopedApp>?, val failed: Boolean)
+
+internal val LocalScopeApps = androidx.compose.runtime.compositionLocalOf<ScopeApps> { error("Missing scope provider") }
+
+@Composable
+internal fun rememberScopeApps(): ScopeApps {
+    val context = LocalContext.current
+    var moduleActive by remember { mutableStateOf(HyperBackgroundApp.isModuleActive()) }
+    var reloadToken by remember { mutableIntStateOf(0) }
+    var scopedApps by remember { mutableStateOf<List<ScopedApp>?>(null) }
+    var loadFailed by remember { mutableStateOf(false) }
+
+    // 作用域列表由 LSPosed service 持有，服务绑定 / 断开时都要重读。
+    // addServiceListener 注册时会立即回调一次当前状态，所以首帧也能拿到数据。
+    DisposableEffect(Unit) {
+        val listener: (XposedService?) -> Unit = { service ->
+            moduleActive = service != null
+            reloadToken++
+        }
+        HyperBackgroundApp.addServiceListener(listener)
+        onDispose { HyperBackgroundApp.removeServiceListener(listener) }
+    }
+
+    LaunchedEffect(reloadToken) {
+        if (!moduleActive) {
+            scopedApps = null
+            loadFailed = false
+            return@LaunchedEffect
+        }
+        loadFailed = false
+        readScopePackagesResult().fold(
+            onSuccess = { packages ->
+                scopedApps = withContext(Dispatchers.IO) { loadScopedApps(context, packages) }
+            },
+            onFailure = { loadFailed = true },
+        )
+    }
+
+    return ScopeApps(moduleActive, scopedApps, loadFailed)
 }

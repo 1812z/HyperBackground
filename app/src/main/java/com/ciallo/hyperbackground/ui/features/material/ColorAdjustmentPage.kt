@@ -8,23 +8,16 @@ import com.ciallo.hyperbackground.R
 import com.ciallo.hyperbackground.ui.MainActivity
 import com.ciallo.hyperbackground.ui.components.*
 import com.ciallo.hyperbackground.ui.features.*
-import com.ciallo.hyperbackground.ui.features.apps.ScopedAppChoices
 
 /** Colors are independent of background media, including unified and inherited background modes. */
 @Composable
-internal fun ColorAdjustmentPage(activity: MainActivity, padding: PaddingValues, open: (String) -> Unit) {
+internal fun ColorAdjustmentPage(activity: MainActivity, padding: PaddingValues) {
     FeatureList(padding = padding) {
         item {
             SectionTitle(stringResource(R.string.feature_color_global))
             BackgroundModeCard(activity, packageName = null)
         }
         item { MiuixPaletteCard(activity) }
-        item(key = "color-scope-apps") {
-            SectionTitle(stringResource(R.string.per_app))
-            AppCard(Modifier.fillMaxWidth()) {
-                ScopedAppChoices(activity) { open(FeatureRoutes.appColor(it)) }
-            }
-        }
     }
 }
 

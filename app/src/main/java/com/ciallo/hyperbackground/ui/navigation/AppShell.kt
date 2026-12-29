@@ -36,6 +36,7 @@ import com.ciallo.hyperbackground.ui.components.BarBackdropContent
 import com.ciallo.hyperbackground.ui.components.BarBlurHost
 import com.ciallo.hyperbackground.ui.components.WallpaperCardHost
 import com.ciallo.hyperbackground.ui.features.FeatureDetail
+import com.ciallo.hyperbackground.ui.features.apps.*
 import com.ciallo.hyperbackground.ui.pages.ChangelogPage
 import com.ciallo.hyperbackground.ui.pages.DonatePage
 import com.ciallo.hyperbackground.ui.pages.GlassSettingsPage
@@ -59,7 +60,7 @@ internal fun AppShell(activity: MainActivity) {
     activity.HyperBackgroundTheme { theme ->
         val wallpaper = rememberGraphicsLayer()
         val canvasColor = MiuixTheme.colorScheme.surface
-        CompositionLocalProvider(LocalAppWallpaper provides AppWallpaper(true).takeIf { hasWallpaper }) {
+        CompositionLocalProvider(LocalScopeApps provides rememberScopeApps(), LocalAppWallpaper provides AppWallpaper(true).takeIf { hasWallpaper }) {
             WallpaperCardHost(
                 modifier = Modifier.fillMaxSize(),
                 shareWithChildPages = true,
@@ -116,7 +117,7 @@ private fun RouteLayer(
                 if (current == null) {
                     val inset = with(LocalDensity.current) { bottomBarHeight.toDp() }
                     CompositionLocalProvider(LocalRootBottomBarPadding provides inset) {
-                        activity.RootPages(openFromPage, path.isEmpty(), pager)
+                        activity.RootPages(openFromPage, pager)
                     }
                 }
                 else ShellDetail(activity, current.route, theme, openFromPage) { back(current.id) }
@@ -124,7 +125,7 @@ private fun RouteLayer(
         }
         PredictiveNavigationBackdrop(state, Modifier.fillMaxSize())
         key(state) {
-            PredictiveNavigationLayer(visible, state, 50L) {
+            PredictiveNavigationLayer(visible, state) {
                 if (child != null) RouteLayer(
                     activity, path, depth + 1, child, theme, surface,
                     open = { owner, route -> if (!state.isBackActive) open(owner, route) },
@@ -149,6 +150,7 @@ private fun RouteLayer(
 }
 
 internal object ShellRoutes {
+    const val ABOUT = "settings/about"
     const val LANGUAGE = "settings/language"
     const val THEME = "settings/theme"
     const val GLASS = "settings/theme/glass"
@@ -165,6 +167,7 @@ private fun ShellDetail(
     open: (String) -> Unit, back: () -> Unit,
 ) {
     val title = when (route) {
+        ShellRoutes.ABOUT -> R.string.nav_about
         ShellRoutes.LANGUAGE -> R.string.language
         ShellRoutes.THEME -> R.string.theme_title
         ShellRoutes.GLASS -> R.string.blur_effect_settings
@@ -181,6 +184,7 @@ private fun ShellDetail(
     }
     PageScaffold(stringResource(title), back) { padding, scrolling ->
         when (route) {
+            ShellRoutes.ABOUT -> com.ciallo.hyperbackground.ui.pages.AboutPage(activity, scrolling, padding, active = true) { open(ShellRoutes.CHANGELOG) }
             ShellRoutes.GLASS -> GlassSettingsPage(activity, scrolling, padding)
             ShellRoutes.CHANGELOG -> ChangelogPage(activity, scrolling, padding)
             ShellRoutes.DONATE -> DonatePage(activity, scrolling, padding)

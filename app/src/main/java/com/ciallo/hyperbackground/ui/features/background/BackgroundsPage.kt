@@ -9,10 +9,9 @@ import com.ciallo.hyperbackground.R
 import com.ciallo.hyperbackground.ui.MainActivity
 import com.ciallo.hyperbackground.ui.components.*
 import com.ciallo.hyperbackground.ui.features.*
-import com.ciallo.hyperbackground.ui.features.apps.ScopedAppChoices
 
 @Composable
-internal fun BackgroundsPage(activity: MainActivity, padding: PaddingValues, open: (String) -> Unit) {
+internal fun BackgroundsPage(activity: MainActivity, padding: PaddingValues) {
     val config = activity.config
     var unified by remember(activity.revision) { mutableStateOf(config.getBoolean(BackgroundContract.UNIFIED, false)) }
     FeatureList(padding = padding) {
@@ -28,18 +27,6 @@ internal fun BackgroundsPage(activity: MainActivity, padding: PaddingValues, ope
                 }
                 BackgroundSourceSettings(activity, BackgroundContract.GLOBAL, title = stringResource(R.string.bg_parameters),
                     summary = stringResource(R.string.background_global_summary))
-            }
-        }
-        item(key = "background-per-app") {
-            PreferenceVisibility(!unified) {
-                SectionTitle(stringResource(R.string.per_app))
-                AppCard(Modifier.fillMaxWidth()) {
-                    ScopedAppChoices(
-                        activity = activity,
-                        include = { BackgroundContract.isAppSlot(BackgroundContract.appSlot(it)) },
-                        summary = { selectedBackgroundSourceLabel(activity, BackgroundContract.settingsSlotForApp(it)) },
-                    ) { pkg -> open(FeatureRoutes.appBackground(pkg)) }
-                }
             }
         }
     }

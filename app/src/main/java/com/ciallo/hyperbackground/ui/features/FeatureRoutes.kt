@@ -24,6 +24,7 @@ internal object FeatureRoutes {
     const val SOFT_GLASS = "feature/card-material/parameters"
     const val COMPONENTS = "feature/card-material/components"
     const val APP_SCOPE = "feature/app-scope"
+    const val APP_COMPONENTS = "feature/app-components/"
     const val SCOPE_DETAIL = "feature/app-scope/"
     fun scope(packageName: String) = SCOPE_DETAIL + packageName
 }

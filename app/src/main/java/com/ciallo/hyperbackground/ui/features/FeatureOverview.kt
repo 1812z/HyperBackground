@@ -12,9 +12,6 @@ import com.ciallo.hyperbackground.ui.MainActivity
 import com.ciallo.hyperbackground.ui.components.AppCard
 import com.ciallo.hyperbackground.ui.components.SectionTitle
 import com.ciallo.hyperbackground.ui.components.SettingsActionWithArrow
-import com.ciallo.hyperbackground.ui.imageVector
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.*
 
 @Composable
 internal fun FeatureOverview(activity: MainActivity, modifier: Modifier, padding: PaddingValues, open: (String) -> Unit) {
@@ -22,8 +19,8 @@ internal fun FeatureOverview(activity: MainActivity, modifier: Modifier, padding
         item {
             SectionTitle(stringResource(R.string.bg_options))
             AppCard(Modifier.fillMaxWidth()) {
-                SettingsActionWithArrow(stringResource(R.string.bg_title), MiuixIcons.Symbol.Image.imageVector) { open(FeatureRoutes.BACKGROUNDS) }
-                SettingsActionWithArrow(stringResource(R.string.random_background), MiuixIcons.Symbol.Refresh.imageVector) { open(FeatureRoutes.RANDOM) }
+                FeatureLink(R.string.bg_title, FeatureRoutes.BACKGROUNDS, open)
+                FeatureLink(R.string.random_background, FeatureRoutes.RANDOM, open)
             }
         }
         item {
@@ -35,10 +32,6 @@ internal fun FeatureOverview(activity: MainActivity, modifier: Modifier, padding
                 FeatureLink(R.string.card_customization_title, FeatureRoutes.CARD_CUSTOMIZATION, open)
                 FeatureLink(R.string.feature_color_adjustment, FeatureRoutes.COLOR_ADJUSTMENT, open)
             }
-        }
-        item {
-            SectionTitle(stringResource(R.string.dynamic_scope_title))
-            AppCard(Modifier.fillMaxWidth()) { FeatureLink(R.string.app_scope_title, FeatureRoutes.APP_SCOPE, open) }
         }
     }
 }

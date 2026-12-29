@@ -83,7 +83,7 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.FloatingNavigationBar
 import top.yukonga.miuix.kmp.basic.FloatingNavigationBarItem
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.NavigationItem
+import top.yukonga.miuix.kmp.glass.GlassNavigationItem
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.blur
@@ -108,7 +108,7 @@ import kotlin.math.sqrt
 internal fun LiquidGlassNavigationBar(
     selectedIndex: Int,
     onTabSelected: (Int) -> Unit,
-    items: List<NavigationItem>,
+    items: List<GlassNavigationItem>,
     backdrop: Backdrop?,
     blurRadius: Dp,
     tintStrength: Float,
@@ -129,7 +129,8 @@ internal fun LiquidGlassNavigationBar(
                         selected = selectedIndex == index,
                         onClick = { onTabSelected(index) },
                         icon = item.icon,
-                        label = item.label,
+                        label = item.label.orEmpty(),
+                        badge = item.badge,
                         enabled = enabled,
                     )
                 }
@@ -186,7 +187,7 @@ private fun rememberGravityStroke(base: EdgeStroke, extraDegrees: Float): EdgeSt
 
 @Composable
 private fun RowScope.FloatingLiquidBarItem(
-    item: NavigationItem,
+    item: GlassNavigationItem,
     isSelected: Boolean,
     onActivate: (() -> Unit)?,
     compact: Boolean,
@@ -229,13 +230,15 @@ private fun RowScope.FloatingLiquidBarItem(
         verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(
-            imageVector = item.icon,
-            contentDescription = null,
-            modifier = Modifier.size(if (compact) 22.dp else 24.dp),
-        )
+        top.yukonga.miuix.kmp.basic.BadgedBox(badge = { item.badge?.invoke() }) {
+            Icon(
+                imageVector = item.icon,
+                contentDescription = null,
+                modifier = Modifier.size(if (compact) 22.dp else 24.dp),
+            )
+        }
         Text(
-            text = item.label,
+            text = item.label.orEmpty(),
             fontSize = if (compact) 10.5.sp else 11.sp,
             lineHeight = if (compact) 13.sp else 14.sp,
             maxLines = 1,
@@ -248,7 +251,7 @@ private fun RowScope.FloatingLiquidBarItem(
 private fun FloatingLiquidBar(
     selectedIndex: Int,
     onSelected: (Int) -> Unit,
-    items: List<NavigationItem>,
+    items: List<GlassNavigationItem>,
     backdrop: Backdrop,
     blurRadius: Dp,
     tintStrength: Float,
