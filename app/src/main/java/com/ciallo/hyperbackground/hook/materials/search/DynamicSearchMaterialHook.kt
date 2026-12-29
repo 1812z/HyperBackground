@@ -1,5 +1,6 @@
 package com.ciallo.hyperbackground.hook.materials.search
 
+import com.ciallo.hyperbackground.hook.targets.settings.SettingsHomeSearchLiquid
 import com.ciallo.hyperbackground.hook.materials.lifecycle.MaterialHookDomains
 
 import android.content.SharedPreferences
@@ -66,6 +67,18 @@ internal object DynamicSearchMaterialHook {
     private val observedLegacyApply=WeakHashMap<View,Method>()
     private val nativeEffects = WeakHashMap<View, Unit>()
     private val restoringNative = ThreadLocal<Boolean>()
+    private val clearingForLens = ThreadLocal<Boolean>()
+    private val held = WeakHashMap<View, WeakReference<Any>>()
+    private var takeSettingsLens: ((View, View, DynamicMaterialPalette) -> Boolean)? = null
+    private var resumeSettingsNative: ((View, Any) -> Unit)? = null
+
+    private fun releaseSettings(view: View, resume: Boolean) {
+        val instance = held.remove(view)?.get()
+        SettingsHomeSearchLiquid.release(view)
+        if (resume && view.isAttachedToWindow && instance != null) {
+            runCatching { resumeSettingsNative?.invoke(view, instance) }
+        }
+    }
     private val handler = Handler(Looper.getMainLooper())
     @Volatile private var palette = DynamicMaterialPalette()
     private var preferences: SharedPreferences? = null
@@ -118,6 +131,10 @@ internal object DynamicSearchMaterialHook {
             { names -> restoreSearchMembers(material, names) },
             { discoverSearchMembers(material, loader) }) { api ->
             installNativeMaterial(module, stub, action, api)
+            handler.post {
+                if (domain.isCurrent(epoch)) synchronized(owners) { owners.keys.toList() }
+                    .filter { it.isAttachedToWindow }.forEach(::applyChildren)
+            }
         }
     }
 
@@ -188,12 +205,43 @@ internal object DynamicSearchMaterialHook {
         val applyNative = api.apply
         val clearNative = api.clear
         val nativeEnabled = api.enabled
+        // Late installation is common on a cold DexKit cache. Obtain the current controller
+        // from the verified stub by its uniquely typed field, not an obfuscated member name.
+        val controller = stub.declaredFields.singleOrNull {
+            !Modifier.isStatic(it.modifiers) && it.type == applyNative.declaringClass
+        }?.apply { isAccessible = true }
+        if (controller != null) {
+            resumeSettingsNative = { target, instance ->
+                if (nativeEnabled.invoke(instance) == true) {
+                    restoringNative.set(true)
+                    try { applyNative.invoke(instance, target) } finally { restoringNative.remove() }
+                }
+            }
+            takeSettingsLens = take@{ target, owner, cfg ->
+                if (!stub.isInstance(owner)) return@take false
+                val instance = controller.get(owner)
+                val active = instance != null && nativeEnabled.invoke(instance) == true
+                if (!SettingsHomeSearchLiquid.apply(target, cfg)) return@take false
+                if (active && instance != null && held[target]?.get() !== instance) {
+                    clearingForLens.set(true)
+                    try {
+                        clearNative.invoke(instance, target)
+                        held[target] = WeakReference(instance)
+                    } catch (_: ReflectiveOperationException) {
+                        releaseSettings(target, false)
+                        return@take false
+                    } finally { clearingForLens.remove() }
+                }
+                true
+            }
+        }
         MaterialHookDomains.card.hook(module, applyNative).setExceptionMode(ExceptionMode.PROTECTIVE)
             .setId("dynamic-search:native-material").intercept { chain ->
                 val result = chain.proceed()
                 val view = chain.getArg(0) as? View ?: return@intercept result
                 val owner = findOwner(view, stub, action)
                 if (owner != null) {
+                    if (restoringNative.get() != true) held.remove(view)
                     watch(owner)
                     val nativeOwnsShader = runCatching { nativeEnabled.invoke(chain.thisObject) == true }
                         .getOrDefault(true)
@@ -209,10 +257,13 @@ internal object DynamicSearchMaterialHook {
             }
         MaterialHookDomains.card.hook(module, clearNative).setExceptionMode(ExceptionMode.PROTECTIVE)
             .setId("dynamic-search:native-clear").intercept { chain ->
+                if (clearingForLens.get() == true) return@intercept chain.proceed()
                 val view = chain.getArg(0) as? View
                 val owner = view?.let { findOwner(it, stub, action) }
                 if (owner != null) ownedChildren(owner).forEach {
                     nativeEffects.remove(it)
+                    held.remove(it)
+                    if (SettingsHomeSearchLiquid.owns(it)) return@forEach
                     liquid.release(it)
                     restore(it, false)
                 }
@@ -234,7 +285,7 @@ internal object DynamicSearchMaterialHook {
     }
 
     private fun applyChildren(owner: View) {
-        ownedChildren(owner).forEach(::apply)
+        ownedChildren(owner).forEach { apply(it, owner) }
     }
 
     private var reapplyNative: ((View) -> Unit)? = null
@@ -276,6 +327,7 @@ internal object DynamicSearchMaterialHook {
                 if (!MaterialHookDomains.card.isCurrent(token)) return
                 ownedChildren(v).forEach { child ->
                     nativeEffects.remove(child)
+                    releaseSettings(child, false)
                     nativeMaterials.remove(child)
                     observedLegacyApply.remove(child)
                     restore(child, false)
@@ -293,6 +345,12 @@ internal object DynamicSearchMaterialHook {
         handler.removeCallbacksAndMessages(null)
         palette = DynamicMaterialPalette()
         liquid.clear()
+        synchronized(owners) { owners.keys.toList() }.forEach { owner ->
+            ownedChildren(owner).forEach { releaseSettings(it, true) }
+        }
+        held.clear()
+        takeSettingsLens = null
+        resumeSettingsNative = null
         synchronized(owners) { owners.entries.map { it.key to it.value } }.forEach { (owner, attach) ->
             owner.removeOnAttachStateChangeListener(attach)
             removePending(owner)
@@ -340,15 +398,21 @@ internal object DynamicSearchMaterialHook {
         return null
     }
 
-    private fun apply(view: View) {
+    private fun apply(view: View, owner: View) {
         val config = palette.forContext(view.context)
         if (config.mode == CARD_BACKGROUND_LIQUID && config.enabledFor(HookRuntime.targetPackage, ComponentKeys.SEARCH)) {
             if (tracked.containsKey(view)) restore(view)
+            if (SettingsHomeSearchLiquid.matches(view, owner)) {
+                liquid.release(view)
+                takeSettingsLens?.invoke(view, owner, config)
+                return // unverified/native owner: never replace a half-known selector
+            }
             // An active MIUIX search shader is not reconstructible; keep its native surface
             // rather than layering an opaque/blurred RenderNode under the liquid lens.
             if (nativeEffects.containsKey(view)) liquid.release(view) else liquid.apply(view, config)
             return
         }
+        releaseSettings(view, true)
         liquid.release(view)
         if (!config.enabledFor(HookRuntime.targetPackage, ComponentKeys.SEARCH)) {
             restore(view)
