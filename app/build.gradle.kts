@@ -34,8 +34,8 @@ android {
         applicationId = "com.ciallo.hyperbackground"
         minSdk = 33
         targetSdk = 37
-        versionCode = 2026122902
-        versionName = "2.0.2"
+        versionCode = 2026122903
+        versionName = "2.0.3"
 
         // Keep the runtime/UI preset exclusion tied to the actual LSPosed scope manifest.
         val declaredScopes = providers.fileContents(layout.projectDirectory.file("src/main/resources/META-INF/xposed/scope.list"))
