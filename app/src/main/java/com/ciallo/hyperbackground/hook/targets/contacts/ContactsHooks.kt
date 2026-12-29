@@ -6,7 +6,6 @@ import android.graphics.Rect
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
-import android.view.LayoutInflater
 import com.ciallo.hyperbackground.background.config.BackgroundContract
 import com.ciallo.hyperbackground.hook.runtime.discovery.VerifiedMethodCache
 import org.luckypray.dexkit.DexKitBridge
@@ -23,7 +22,7 @@ import com.ciallo.hyperbackground.hook.runtime.bridge.hookMethod
 internal object ContactsHooks {
     fun install(classLoader: ClassLoader) {
         hookContactsActivity(classLoader)
-        hookDialpadLayout()
+        hookDialpadLayout(classLoader)
         ViewBackgroundChanges.install(::onViewBackgroundChanged)
         hookContactsPinnedHeaders(classLoader)
     }
@@ -65,21 +64,25 @@ internal object ContactsHooks {
         }
     }
 
-    // 拨号盘键盘容器 DialpadLayout 在 onFinishInflate 时（其子 view 已 findViewById 完毕、绘制第一帧之前）
-    // 同步处理拨号盘背景（默认设 alpha / 自定义叠加独立背景图），根除“先露原生底色再变透”的先灰后透闪烁。
-    private fun hookDialpadLayout() {
-        // A ViewStub inflates through this platform overload before the first attached draw.
-        // Resource hierarchy, not a private class spelling, proves that this is our keypad root.
-        hookMethod(LayoutInflater::class.java, "inflate", Int::class.javaPrimitiveType!!,
-            ViewGroup::class.java, Boolean::class.javaPrimitiveType!!, after = {
-                val inflater = thisObject as? LayoutInflater ?: return@hookMethod
-                if (inflater.context.packageName != BackgroundContract.PACKAGE_CONTACTS) return@hookMethod
-                val parent = args[1] as? ViewGroup
-                val root = if (args[2] == true && parent != null && parent.childCount > 0)
-                    parent.getChildAt(parent.childCount - 1) else result as? View
-                if (root != null && DialpadBackgroundController.isDialpad(root))
-                    DialpadBackgroundController.apply(root)
+    private fun hookDialpadLayout(classLoader: ClassLoader) {
+        val name = "com.android.contacts.dialer.view.DialpadLayout"
+        try {
+            val type = Class.forName(name, false, classLoader)
+            // Never let a missing OEM override turn this into a framework View hook.
+            type.getDeclaredMethod("onFinishInflate")
+            hookMethod(type, "onFinishInflate", after = {
+                val host = thisObject as? ViewGroup ?: return@hookMethod
+                DialpadBackgroundController.onInflated(host)
             })
+            val flag = Boolean::class.javaPrimitiveType!!
+            type.getDeclaredMethod("setBackgroundAnimating", flag)
+            hookMethod(type, "setBackgroundAnimating", flag, after = {
+                val host = thisObject as? ViewGroup ?: return@hookMethod
+                DialpadBackgroundController.setAnimating(host, args[0] == true)
+            })
+        } catch (error: Throwable) {
+            logHookError(name, error)
+        }
     }
 
     private fun headerDraw(type: Class<*>): Method? = type.declaredMethods.singleOrNull { method ->

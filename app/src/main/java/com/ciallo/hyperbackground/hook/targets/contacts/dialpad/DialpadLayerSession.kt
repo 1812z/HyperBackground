@@ -26,6 +26,9 @@ internal class DialpadLayerSession(
     private var observer: ViewTreeObserver? = null
     private var disposed = false
     private var boundsLogged = false
+    private val layoutChanged = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+        syncPanelBounds()
+    }
     private val beforeDraw = ViewTreeObserver.OnPreDrawListener {
         syncPanelBounds()
         true
@@ -37,20 +40,24 @@ internal class DialpadLayerSession(
 
     fun attach() {
         host.addOnAttachStateChangeListener(this)
+        panel.addOnLayoutChangeListener(layoutChanged)
+        if (host !== panel) host.addOnLayoutChangeListener(layoutChanged)
         // DialpadLayout lays out known native children itself. The injected layer must not
         // contribute to its measurements; its exact size is supplied after native layout.
         host.addView(layer, 0, FrameLayout.LayoutParams(0, 0))
-        if (host.isAttachedToWindow) startObserving()
+        if (host.isAttachedToWindow) syncPanelBounds()
     }
 
-    override fun onViewAttachedToWindow(view: View) = startObserving()
+    override fun onViewAttachedToWindow(view: View) = syncPanelBounds()
 
     override fun onViewDetachedFromWindow(view: View) = stopObserving()
 
-    private fun startObserving() {
+    fun setAnimating(active: Boolean) {
         if (disposed) return
         stopObserving()
-        observer = host.viewTreeObserver.also { it.addOnPreDrawListener(beforeDraw) }
+        if (active && host.isAttachedToWindow) {
+            observer = host.viewTreeObserver.also { it.addOnPreDrawListener(beforeDraw) }
+        }
         syncPanelBounds()
     }
 
@@ -60,7 +67,7 @@ internal class DialpadLayerSession(
     }
 
     private fun syncPanelBounds() {
-        if (disposed || layer.parent !== host) return
+        if (disposed || !host.isAttachedToWindow || layer.parent !== host) return
         if (!panel.isShown || panel.width <= 0 || panel.height <= 0) {
             layer.visibility = View.INVISIBLE
             return
@@ -149,6 +156,8 @@ internal class DialpadLayerSession(
         disposed = true
         stopObserving()
         host.removeOnAttachStateChangeListener(this)
+        panel.removeOnLayoutChangeListener(layoutChanged)
+        if (host !== panel) host.removeOnLayoutChangeListener(layoutChanged)
         if (layer.parent === host) host.removeView(layer)
         layer.dispose()
         if (originalBackgroundAlpha != null) nativeBackground?.alpha = originalBackgroundAlpha

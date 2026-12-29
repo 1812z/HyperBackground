@@ -61,6 +61,22 @@ internal object DialpadBackgroundController {
             input !== keyGrid && input !== panel && keyGrid !== panel
     }
 
+    fun onInflated(host: ViewGroup) {
+        // Contacts pre-inflates on a worker. Attach is on the UI thread, before
+        // the first measure, and also works for nested and asynchronous inflation.
+        host.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(view: View) {
+                host.removeOnAttachStateChangeListener(this)
+                if (host.getAdditionalInstanceField(sessionKey) == null) apply(host)
+            }
+            override fun onViewDetachedFromWindow(view: View) = Unit
+        })
+    }
+
+    fun setAnimating(host: ViewGroup, active: Boolean) {
+        (host.getAdditionalInstanceField(sessionKey) as? DialpadLayerSession)?.setAnimating(active)
+    }
+
     fun apply(dialpadView: View?) {
         val dialpad = dialpadView as? ViewGroup ?: return
         if (!isDialpad(dialpad)) return
