@@ -498,6 +498,7 @@
 
     <string name="liquid_touch_wave">触摸波动效果</string>
     <string name="liquid_refraction_strength">折射强度</string>
+    <string name="liquid_dispersion_strength">色散强度</string>
     <string name="liquid_highlight_strength">高光强度</string>
     <string name="liquid_highlight_width">高光宽度</string>
     <string name="liquid_edge_width">边缘宽度</string>

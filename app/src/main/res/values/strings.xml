@@ -506,6 +506,7 @@
 
     <string name="liquid_touch_wave">Touch ripple effect</string>
     <string name="liquid_refraction_strength">Refraction strength</string>
+    <string name="liquid_dispersion_strength">Dispersion strength</string>
     <string name="liquid_highlight_strength">Highlight strength</string>
     <string name="liquid_highlight_width">Highlight width</string>
     <string name="liquid_edge_width">Edge width</string>

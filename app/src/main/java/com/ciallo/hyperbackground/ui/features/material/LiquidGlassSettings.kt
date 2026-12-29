@@ -86,6 +86,14 @@ internal fun LiquidGlassSettings(activity: MainActivity, dark: Boolean) {
                 onSave = { value -> save { it.copy(refractionStrength = value) } },
             )
             LiquidIntSlider(
+                title = stringResource(R.string.liquid_dispersion_strength),
+                value = params.dispersionStrength,
+                default = defaults.dispersionStrength,
+                range = 0..LiquidGlassParams.MAX_DISPERSION_STRENGTH,
+                suffix = "%",
+                onSave = { value -> save { it.copy(dispersionStrength = value) } },
+            )
+            LiquidIntSlider(
                 title = stringResource(R.string.liquid_edge_width),
                 value = params.edgeWidthDp,
                 default = defaults.edgeWidthDp,

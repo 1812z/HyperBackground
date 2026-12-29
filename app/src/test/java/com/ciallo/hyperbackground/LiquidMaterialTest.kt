@@ -4,6 +4,9 @@ import com.ciallo.hyperbackground.appearance.*
 import com.ciallo.hyperbackground.hook.materials.liquid.PressLens
 import com.ciallo.hyperbackground.hook.materials.liquid.BackdropRecording
 import com.ciallo.hyperbackground.hook.materials.render.DynamicMaterialPalette
+import com.ciallo.hyperbackground.hook.targets.contacts.dialpad.DialpadMaterial
+import android.content.SharedPreferences
+import java.lang.reflect.Proxy
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -110,6 +113,57 @@ class LiquidMaterialTest {
         assertEquals(changed, restored.darkLiquidGlass)
         assertEquals(LiquidGlassParams(), CardConfigCodec.reset(restored).darkLiquidGlass)
     }
+    @Test fun dispersionDefaultsToOffAndPreservesLegacyOpticsAndPresets() {
+        val oldRecord = "false,80,17,16777215,91,72,49,true,5,160,200"
+        val old = LiquidGlassParams.decode(oldRecord)
+        assertEquals(0, LiquidGlassParams().dispersionStrength)
+        assertEquals(0, old.dispersionStrength)
+        assertEquals(oldRecord, old.encode())
+        val changed = old.copy(dispersionStrength = 73)
+        assertEquals(changed, LiquidGlassParams.decode(changed.encode()))
+        assertEquals(0, LiquidGlassParams.decode("$oldRecord,invalid").dispersionStrength)
+        assertEquals(0, changed.copy(dispersionStrength = -1).normalized().dispersionStrength)
+        assertEquals(100, changed.copy(dispersionStrength = 300).normalized().dispersionStrength)
+        // Dispersion is part of refraction, rather than an independent sampling layer.
+        assertFalse(changed.copy(refractionStrength = 0, blurRadiusDp = 0).needsBackdrop)
+        val settings = SettingsAppearanceSettings().copy(lightLiquidGlass = changed,
+            darkLiquidGlass = old.copy(dispersionStrength = 29))
+        val restored = CardConfigCodec.decode(CardConfigCodec.encode(settings))
+        assertEquals(settings.lightLiquidGlass, restored.lightLiquidGlass)
+        assertEquals(settings.darkLiquidGlass, restored.darkLiquidGlass)
+        assertEquals(0, CardConfigCodec.reset(restored).lightLiquidGlass.dispersionStrength)
+        assertEquals(0, CardConfigCodec.reset(restored).darkLiquidGlass.dispersionStrength)
+    }
+
+    @Test fun dispersionTracksRuntimePreferenceChangesAndDarkInheritanceWithoutOverridingScope() {
+        val pkg = "com.android.contacts"
+        val light = LiquidGlassParams(dispersionStrength = 27)
+        val dark = LiquidGlassParams(dispersionStrength = 68)
+        val values = mutableMapOf<String, Any>(
+            KEY_CUSTOM_CARD_ENABLED to true,
+            KEY_CARD_BACKGROUND_MODE to CARD_BACKGROUND_LIQUID,
+            KEY_DARK_CARD_BACKGROUND_MODE to CARD_BACKGROUND_LIQUID,
+            KEY_LIGHT_LIQUID to light.encode(),
+            KEY_DARK_LIQUID to dark.encode(),
+        )
+        val prefs = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(SharedPreferences::class.java)) {
+            _, method, _ -> if (method.name == "getAll") values.toMap() else error(method.name)
+        } as SharedPreferences
+        fun resolve(night: Boolean) = DialpadMaterial.resolve(DynamicMaterialPalette.read(prefs), night, pkg)
+        assertEquals(DialpadMaterial.Liquid(light), resolve(false))
+        assertEquals(DialpadMaterial.Liquid(dark), resolve(true))
+        values[KEY_CARD_DARK_FOLLOWS_LIGHT] = true
+        assertEquals(DialpadMaterial.Liquid(light), resolve(true))
+        val adjusted = light.copy(dispersionStrength = 42)
+        values[KEY_LIGHT_LIQUID] = adjusted.encode()
+        assertEquals(DialpadMaterial.Liquid(adjusted), resolve(true))
+        values[KEY_APP_COMPONENT_DISABLED] = setOf(ComponentKeys.encode(ComponentKeys.STANDALONE_CARD, pkg))
+        assertEquals(DialpadMaterial.Native, resolve(false))
+        values.remove(KEY_APP_COMPONENT_DISABLED)
+        values[KEY_APP_SCOPE_DISABLED] = setOf(pkg)
+        assertEquals(DialpadMaterial.Native, resolve(true))
+    }
+
     @Test fun recordTracksRealDisplayListRatherThanLastObservedParentMotion() {
         val stamp = BackdropRecording()
         val original = floatArrayOf(0f,0f,192f,0f,192f,192f,0f,192f,0f,0f,192f,192f)

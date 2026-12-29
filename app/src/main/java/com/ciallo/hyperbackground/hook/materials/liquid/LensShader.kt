@@ -118,6 +118,105 @@ internal const val BLURRED_LENS_SHADER = LENS_INPUTS + WALLPAPER_BLUR + LENS_BOD
 }
 """
 
+// The chromatic path is compiled separately. A zero-strength or zero-refraction
+// card still uses its original program, with no extra uniforms or texture reads.
+internal fun lensDispersionEnabled(strength: Int, refraction: Int): Boolean =
+    strength.coerceIn(0,100) > 0 && refraction.coerceIn(0,100) > 0
+
+internal fun lensDispersionPixels(strength: Int, density: Float): Float =
+    if (density.isFinite() && density > 0f) 8f * density * (strength.coerceIn(0,100) / 100f) else 0f
+
+internal fun liquidLensShaderSource(blurred: Boolean, fullBackdrop: Boolean,
+                                    dispersion: Int, refraction: Int): String =
+    if (!lensDispersionEnabled(dispersion,refraction)) when {
+        blurred -> BLURRED_LENS_SHADER
+        fullBackdrop -> LENS_FULL_BACKDROP_SHADER
+        else -> LENS_SHADER
+    } else when {
+        blurred -> BLURRED_DISPERSIVE_LENS_SHADER
+        fullBackdrop -> FULL_DISPERSIVE_LENS_SHADER
+        else -> DISPERSIVE_LENS_SHADER
+    }
+
+private const val DISPERSION_INPUTS = """
+uniform float dispersionPx;
+uniform float4 dispersionViewport;
+"""
+
+private const val SHARP_BACKDROP_SAMPLE = """
+half4 sampleBackdrop(float2 p) {
+    return wallpaper.eval(p);
+}
+"""
+
+private const val SOFT_BACKDROP_SAMPLE = """
+half4 sampleBackdrop(float2 p) {
+    return softened(p);
+}
+"""
+
+// The green ray retains the principal refraction. Lower-index red bends slightly
+// less and blue slightly more at the bevel, fading to the unmodified sample in
+// the centre. The same helper is shared by the sharp, full-background and blur
+// programs; the selected source sampler owns the existing filter/blur behavior.
+private const val DISPERSION_OPTICS = """
+float2 boundedRay(float2 v) {
+    return v * min(1.0, maxWarp/max(length(v), .001));
+}
+half4 separatedBackdrop(float2 p, float2 off, float rim) {
+    float2 base = p + off;
+    // Carry spectral separation into the inner bevel, past the optional bright
+    // reflection lip. Preserve the clear optical centre and bound each ray.
+    float spread = dispersionPx * amount * smoothstep(.015, .50, rim);
+    // Away from the refractive lip, fall back to the exact old source sample.
+    // Includes motion-only lens waves, no RGB fringe in the optical centre.
+    if (spread <= .001) return sampleBackdrop(base);
+    float2 n = edgeNormal(p);
+    float normalLength = length(n);
+    if (normalLength <= .001) return sampleBackdrop(base);
+    float2 chroma = n * (spread / normalLength);
+    float2 midpoint = (dispersionViewport.xy + dispersionViewport.zw) * .5;
+    float2 inset = min(float2(.5), (dispersionViewport.zw - dispersionViewport.xy) * .5);
+    float2 lo = min(midpoint, dispersionViewport.xy + inset);
+    float2 hi = max(midpoint, dispersionViewport.zw - inset);
+    float2 redAt = clamp(p + boundedRay(off + chroma), lo, hi);
+    float2 blueAt = clamp(p + boundedRay(off - chroma), lo, hi);
+    half4 greenRay = sampleBackdrop(clamp(base, lo, hi));
+    float a = clamp(float(greenRay.a), 0.0, 1.0);
+    if (a <= .0001) return greenRay;
+    half4 redRay = sampleBackdrop(redAt);
+    half4 blueRay = sampleBackdrop(blueAt);
+    // Texture evaluation returns premultiplied colours. Assemble straight RGB
+    // before restoring the principal ray's alpha, avoiding coloured/black halos
+    // where a side ray falls on a transparent wallpaper texel.
+    float3 centerRgb = float3(greenRay.rgb) / a;
+    float red = redRay.a > .0001 ? float(redRay.r) / float(redRay.a) : centerRgb.r;
+    float blue = blueRay.a > .0001 ? float(blueRay.b) / float(blueRay.a) : centerRgb.b;
+    float3 straight = clamp(float3(red, centerRgb.g, blue), 0.0, 1.0);
+    return half4(half3(straight * a), half(a));
+}
+"""
+
+internal const val DISPERSIVE_LENS_SHADER = LENS_INPUTS + DISPERSION_INPUTS +
+    SHARP_BACKDROP_SAMPLE + DISPERSION_OPTICS + LENS_BODY + """
+    float mixWeight = smoothstep(0.0, .55, length(off));
+    if (mixWeight <= .0001) return half4(0);
+    return separatedBackdrop(p, off, rim) * half(mixWeight);
+}
+"""
+
+internal const val FULL_DISPERSIVE_LENS_SHADER = LENS_INPUTS + DISPERSION_INPUTS +
+    SHARP_BACKDROP_SAMPLE + DISPERSION_OPTICS + LENS_BODY + """
+    return separatedBackdrop(p, off, rim);
+}
+"""
+
+internal const val BLURRED_DISPERSIVE_LENS_SHADER = LENS_INPUTS + WALLPAPER_BLUR +
+    DISPERSION_INPUTS + SOFT_BACKDROP_SAMPLE + DISPERSION_OPTICS + LENS_BODY + """
+    return separatedBackdrop(p, off, rim);
+}
+"""
+
 // An opt-in, sub-dp directional reflection at the bevel lip. No white wash on
 // the interior; the darker opposing reflection is useful on light wallpapers.
 internal const val LENS_HIGHLIGHT = """

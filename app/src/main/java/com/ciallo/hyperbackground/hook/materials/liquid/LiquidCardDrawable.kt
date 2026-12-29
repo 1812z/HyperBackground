@@ -275,11 +275,12 @@ internal class LiquidCardDrawable(
         val amp = if (params.touchEnabled && rect.contains(press.x, press.y)) press.amplitude(SystemClock.uptimeMillis()) else 0f
         if (!fullBackdrop && params.blurRadiusDp == 0 && params.refractionStrength == 0 && amp == 0f) { recording.clear(); return }
         try {
-            val program = shader ?: RuntimeShader(when {
-                params.blurRadiusDp > 0 -> BLURRED_LENS_SHADER
-                fullBackdrop -> LENS_FULL_BACKDROP_SHADER
-                else -> LENS_SHADER
-            }).also {
+            val program = shader ?: RuntimeShader(liquidLensShaderSource(
+                blurred = params.blurRadiusDp > 0,
+                fullBackdrop = fullBackdrop,
+                dispersion = params.dispersionStrength,
+                refraction = params.refractionStrength,
+            )).also {
                 if (params.blurRadiusDp > 0) it.setFloatUniform("blurRadius", params.blurRadiusDp * density)
                 shader = it
             }
@@ -298,6 +299,12 @@ internal class LiquidCardDrawable(
             program.setFloatUniform("reach",params.touchRangeDp * density)
             program.setFloatUniform("pressAmount",params.touchStrength / 100f)
             program.setFloatUniform("touch",press.x,press.y,amp)
+            if (lensDispersionEnabled(params.dispersionStrength,params.refractionStrength)) {
+                if (mapping.viewport.isEmpty) return
+                program.setFloatUniform("dispersionPx",lensDispersionPixels(params.dispersionStrength,density))
+                program.setFloatUniform("dispersionViewport",mapping.viewport.left,mapping.viewport.top,
+                    mapping.viewport.right,mapping.viewport.bottom)
+            }
             paint.shader = program
             // Use OEM's exact path for group rows, including partially rounded sections.
             val save = canvas.save()

@@ -13,6 +13,7 @@ data class LiquidGlassParams(
     val blurRadiusDp: Int = 0,
     val highlightStrength: Int = 100,
     val highlightWidth: Int = 100,
+    val dispersionStrength: Int = 0,
 ) {
     val touchEnabled: Boolean get() = touchWave && touchStrength > 0
 
@@ -31,19 +32,23 @@ data class LiquidGlassParams(
         edgeConcentration = edgeConcentration.coerceIn(0, 100),
         highlightStrength = highlightStrength.coerceIn(0, 200),
         highlightWidth = highlightWidth.coerceIn(20, 400),
+        dispersionStrength = dispersionStrength.coerceIn(0, MAX_DISPERSION_STRENGTH),
     )
 
     fun encode() = normalized().let {
-        "${it.touchWave},${it.refractionStrength},${it.edgeWidthDp},${it.baseColorArgb},${it.touchStrength},${it.touchRangeDp},${it.edgeConcentration},${it.edgeHighlight},${it.blurRadiusDp},${it.highlightStrength},${it.highlightWidth}"
+        val legacy = "${it.touchWave},${it.refractionStrength},${it.edgeWidthDp},${it.baseColorArgb},${it.touchStrength},${it.touchRangeDp},${it.edgeConcentration},${it.edgeHighlight},${it.blurRadiusDp},${it.highlightStrength},${it.highlightWidth}"
+        // Retain the legacy record when dispersion is off, including for backups.
+        if (it.dispersionStrength == 0) legacy else "$legacy,${it.dispersionStrength}"
     }
 
     companion object {
         const val MAX_BLUR_DP = 24
+        const val MAX_DISPERSION_STRENGTH = 100
         fun decode(raw: String?): LiquidGlassParams {
             val defaults = LiquidGlassParams()
-            // Older 3/6/8/9-field records keep their original optics and highlight defaults.
+            // Older 3/6/8/9/11-field records keep their original optics and highlight defaults.
             val fields = raw?.split(',') ?: return defaults
-            if (fields.size !in listOf(3, 6, 8, 9, 11)) return defaults
+            if (fields.size !in listOf(3, 6, 8, 9, 11, 12)) return defaults
             return LiquidGlassParams(
                 touchWave = fields[0].toBooleanStrictOrNull() ?: defaults.touchWave,
                 refractionStrength = fields[1].toIntOrNull() ?: defaults.refractionStrength,
@@ -56,6 +61,7 @@ data class LiquidGlassParams(
                 blurRadiusDp = fields.getOrNull(8)?.toIntOrNull() ?: defaults.blurRadiusDp,
                 highlightStrength = fields.getOrNull(9)?.toIntOrNull() ?: defaults.highlightStrength,
                 highlightWidth = fields.getOrNull(10)?.toIntOrNull() ?: defaults.highlightWidth,
+                dispersionStrength = fields.getOrNull(11)?.toIntOrNull() ?: defaults.dispersionStrength,
             ).normalized()
         }
     }
