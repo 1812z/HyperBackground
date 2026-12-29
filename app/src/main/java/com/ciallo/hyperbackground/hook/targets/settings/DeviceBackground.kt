@@ -2,6 +2,8 @@ package com.ciallo.hyperbackground.hook.targets.settings
 
 import com.ciallo.hyperbackground.hook.background.config.HookBackgroundSource
 
+import com.ciallo.hyperbackground.hook.background.layer.GLOBAL_SESSION
+import com.ciallo.hyperbackground.hook.background.layer.LayerSession
 import android.app.Activity
 import android.content.Context
 import android.view.View
@@ -26,6 +28,7 @@ internal fun enterDevice(activity: Activity?) {
 
 internal fun leaveDevice(activity: Activity?) {
     if (activity == null) return
+    if (activity.getAdditionalInstanceField(DEVICE_ACTIVE) != true) return
     activity.removeAdditionalInstanceField(DEVICE_ACTIVE)
     try {
         val decor = activity.window?.decorView
@@ -35,7 +38,7 @@ internal fun leaveDevice(activity: Activity?) {
 }
 
 internal fun shouldSuppressDeviceShader(fragment: Any?): Boolean {
-    val session = fragment?.getAdditionalInstanceField(DEVICE_SESSION) as? DeviceSession ?: return false
+    val session = fragment?.getAdditionalInstanceField(DEVICE_SESSION) as? DeviceSession ?: return DeviceShader.hidden(fragment)
     return session.media.hasRenderedFrame && !session.media.loadFailed &&
         session.media.isAttachedToWindow && session.media.parent === session.backgroundView.parent
 }
@@ -118,7 +121,7 @@ internal fun destroyDevice(fragment: Any?) {
     if (fragment == null) return
     try {
         val session = fragment.removeAdditionalInstanceField(DEVICE_SESSION) as? DeviceSession
-        if (session != null) removeDeviceView(session, false)
+        if (session != null) removeDeviceView(session, true)
     } catch (error: Throwable) {
         log("destroyDevice", error)
     }
@@ -164,3 +167,71 @@ private class DeviceSession(
     val originalVisibility: Int,
     val media: BackgroundMediaView,
 )
+
+/** The fragment and the inherited wallpaper may arrive in either order. */
+internal object DeviceShader {
+    private const val KEY = "hyperbackground.settings.deviceShader"
+    var start: java.lang.reflect.Method? = null
+
+    private class Binding(val fragment: Any, val effect: View) {
+        var media: BackgroundMediaView? = null
+        var hidden = false
+
+        fun clear(resume: Boolean) {
+            media?.onFirstFrame = null
+            media = null
+            if (!hidden) return
+            hidden = false
+            if (effect.visibility != View.INVISIBLE) return
+            effect.visibility = View.VISIBLE
+            if (resume && effect.isAttachedToWindow) runCatching { start?.invoke(fragment, true) }
+        }
+
+        fun attach(next: BackgroundMediaView) {
+            media = next
+            next.onFirstFrame = {
+                if (media === next && !next.loadFailed && next.isAttachedToWindow &&
+                    effect.isAttachedToWindow && effect.visibility == View.VISIBLE &&
+                    SettingsSurfaceResolver.background(fragment) === effect) {
+                    hidden = true
+                    effect.visibility = View.INVISIBLE
+                    SettingsSurfaceResolver.stopController(fragment)
+                }
+            }
+            if (!next.hasRenderedFrame) next.invalidate()
+        }
+    }
+
+    private fun Activity.binding() = getAdditionalInstanceField(KEY) as? Binding
+
+    fun bind(fragment: Any?) {
+        if (fragment == null) return
+        val activity = activityFromFragment(fragment) ?: return
+        val effect = SettingsSurfaceResolver.background(fragment) ?: return
+        val old = activity.binding()
+        if (old?.fragment === fragment && old.effect === effect) return
+        old?.clear(false)
+        val binding = Binding(fragment, effect)
+        activity.setAdditionalInstanceField(KEY, binding)
+        (activity.getAdditionalInstanceField(GLOBAL_SESSION) as? LayerSession)?.media?.let(binding::attach)
+    }
+
+    fun wallpaperChanged(activity: Activity, media: BackgroundMediaView?) {
+        val binding = activity.binding() ?: return
+        if (media == null) binding.clear(!activity.isFinishing && !activity.isDestroyed)
+        else binding.attach(media)
+    }
+
+    fun hidden(fragment: Any?): Boolean {
+        val binding = activityFromFragment(fragment)?.binding() ?: return false
+        return binding.fragment === fragment && binding.hidden
+    }
+
+    fun release(fragment: Any?) {
+        val activity = activityFromFragment(fragment) ?: return
+        val binding = activity.binding() ?: return
+        if (binding.fragment !== fragment) return
+        activity.removeAdditionalInstanceField(KEY)
+        binding.clear(false)
+    }
+}

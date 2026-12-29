@@ -1,6 +1,7 @@
 package com.ciallo.hyperbackground.background.config
 
 import android.content.SharedPreferences
+import com.ciallo.hyperbackground.hook.targets.settings.DeviceHookPolicy
 import com.ciallo.hyperbackground.background.config.BackgroundContract as C
 import com.ciallo.hyperbackground.background.config.BackgroundSourceMode.*
 import java.lang.reflect.Proxy
@@ -27,6 +28,18 @@ class BackgroundSourcePolicyTest {
 
     private fun set(slot: String, mode: BackgroundSourceMode) { data[BackgroundSources.key(slot)] = mode.name }
     private fun calendar() = C.query(prefs, C.PACKAGE_CALENDAR, C.CALENDAR)
+
+    @Test fun inheritedWallpaperNeedsShaderHooksWithoutOwningTheDeviceBackground() {
+        assertFalse(DeviceHookPolicy.needsShaderHooks(prefs))
+        set(C.GLOBAL, RANDOM)
+        assertTrue(DeviceHookPolicy.needsShaderHooks(prefs))
+        assertFalse(DeviceHookPolicy.background(prefs))
+        set(C.appSlot(C.PACKAGE_SETTINGS), DEFAULT)
+        assertFalse(DeviceHookPolicy.needsShaderHooks(prefs))
+        set(C.DEVICE, CUSTOM)
+        assertTrue(DeviceHookPolicy.needsShaderHooks(prefs))
+        assertTrue(DeviceHookPolicy.background(prefs))
+    }
 
     @Test fun cleanSettingsHaveNoConsumersAndChildrenFollowFutureGlobalSelection() {
         BackgroundSources.migrate(prefs, emptySet())

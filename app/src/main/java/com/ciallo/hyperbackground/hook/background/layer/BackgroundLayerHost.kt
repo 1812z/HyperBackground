@@ -2,6 +2,7 @@ package com.ciallo.hyperbackground.hook.background.layer
 
 import com.ciallo.hyperbackground.hook.background.config.HookBackgroundSource
 
+import com.ciallo.hyperbackground.hook.targets.settings.DeviceShader
 import android.app.Activity
 import android.view.View
 import android.view.ViewGroup
@@ -62,6 +63,9 @@ internal fun applyLayer(activity: Activity, slot: String, fieldKey: String, home
         val session = LayerSession(media)
         host.addView(media, 0, mediaParams)
         activity.setAdditionalInstanceField(fieldKey, session)
+        if (fieldKey == GLOBAL_SESSION && activity.packageName == BackgroundContract.PACKAGE_SETTINGS) {
+            DeviceShader.wallpaperChanged(activity, media)
+        }
         media.onReady = onReady@{
             if (!activity.isDestroyed && media.parent === host) {
                 val applyStarted = com.ciallo.hyperbackground.hook.runtime.StartupTiming.start()
@@ -220,6 +224,9 @@ internal fun stopLayer(activity: Activity?, fieldKey: String) {
 internal fun removeLayer(activity: Activity, fieldKey: String, session: LayerSession) {
     if (fieldKey == GLOBAL_SESSION && activity.packageName == BackgroundContract.PACKAGE_SECURITY_CENTER) {
         com.ciallo.hyperbackground.hook.targets.security.search.SecuritySearchBackdrop.onRemoved(activity, session)
+    }
+    if (fieldKey == GLOBAL_SESSION && activity.packageName == BackgroundContract.PACKAGE_SETTINGS) {
+        DeviceShader.wallpaperChanged(activity, null)
     }
     activity.removeAdditionalInstanceField(fieldKey)
     val parent = session.media.parent as? ViewGroup

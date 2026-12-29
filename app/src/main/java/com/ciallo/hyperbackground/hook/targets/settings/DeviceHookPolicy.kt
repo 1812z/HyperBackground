@@ -15,6 +15,9 @@ internal object DeviceHookPolicy {
         return choice.owner == C.DEVICE && choice.mode != BackgroundSourceMode.DEFAULT
     }
 
+    fun needsShaderHooks(p: SharedPreferences) = background(p) ||
+        BackgroundSources.resolve(p, BackgroundSources.requestSlot(C.PACKAGE_SETTINGS, C.GLOBAL)).mode != BackgroundSourceMode.DEFAULT
+
     fun logo(p: SharedPreferences) = p.getInt("logo_mode", 0) != 0
 
     fun appearance(p: SharedPreferences) = p.getBoolean("device_enabled", false) ||

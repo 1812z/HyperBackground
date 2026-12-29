@@ -28,7 +28,7 @@ internal object SettingsHooks {
         SettingsSearchMaskOverride.install(classLoader)
         hookHomeActivity(classLoader)
         SettingsSurfaceResolver.home(classLoader, ::hookHomeFragment)
-        DeviceHookPolicy.whenEnabled(HookRuntime.preferences(), DeviceHookPolicy::background) {
+        DeviceHookPolicy.whenEnabled(HookRuntime.preferences(), DeviceHookPolicy::needsShaderHooks) {
             SettingsSurfaceResolver.device(classLoader) { owner ->
                 SettingsSurfaceResolver.resolveController(owner, classLoader)
                 hookDeviceFragment(owner, classLoader)
@@ -83,8 +83,14 @@ internal object SettingsHooks {
     private fun hookDeviceFragment(owner: Class<*>, classLoader: ClassLoader) {
         try {
             SettingsSurfaceResolver.shaders(owner, classLoader, { method ->
+                DeviceShader.start = method.apply { isAccessible = true }
                 hookMethod(method, before = { if (shouldSuppressDeviceShader(thisObject)) setResult(null) })
-            }, { method -> hookMethod(method) { if (DeviceHookPolicy.background(HookRuntime.preferences())) applyDevice(thisObject) } })
+            }, { method ->
+                hookMethod(method) {
+                    if (DeviceHookPolicy.background(HookRuntime.preferences())) applyDevice(thisObject)
+                    else DeviceShader.bind(thisObject)
+                }
+            })
 
             hookMethod(
                 owner,
@@ -96,8 +102,10 @@ internal object SettingsHooks {
                 if (!DeviceHookPolicy.background(HookRuntime.preferences())) {
                     destroyDevice(thisObject)
                     if (a is Activity) leaveDevice(a)
+                    DeviceShader.bind(thisObject)
                     return@hookMethod
                 }
+                DeviceShader.release(thisObject)
                 if (a is Activity) enterDevice(a)
                 applyDevice(thisObject)
             }
@@ -109,8 +117,10 @@ internal object SettingsHooks {
                 if (!DeviceHookPolicy.background(HookRuntime.preferences())) {
                     destroyDevice(thisObject)
                     if (a is Activity) leaveDevice(a)
+                    DeviceShader.bind(thisObject)
                     return@hookMethod
                 }
+                DeviceShader.release(thisObject)
                 if (a is Activity) enterDevice(a)
                 applyDevice(fragment)
                 if (a is Activity) PageRandomRefreshHook.requestDevice(a, fragment)
@@ -120,6 +130,7 @@ internal object SettingsHooks {
                 stopDevice(thisObject)
             }
 
+            hookMethod(owner, "onDestroyView") { DeviceShader.release(thisObject) }
             hookMethod(owner, "onDestroy") {
                 val a = thisObject!!.callMethod("getActivity")
                 destroyDevice(thisObject)
