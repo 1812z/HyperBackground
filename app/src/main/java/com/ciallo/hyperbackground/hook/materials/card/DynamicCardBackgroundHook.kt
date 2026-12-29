@@ -63,6 +63,7 @@ internal object DynamicCardBackgroundHook {
         GroupCardHooks.refresh()
         StandaloneCardHooks.refresh()
         if (HookRuntime.targetPackage == com.ciallo.hyperbackground.hook.targets.messaging.MmsVerificationCards.PACKAGE) com.ciallo.hyperbackground.hook.targets.messaging.MmsVerificationCards.refresh()
+        if (HookRuntime.targetPackage == "com.android.contacts") com.ciallo.hyperbackground.hook.targets.contacts.BusinessHallTabs.refresh()
         CustomCardMaterials.refresh()
         if (HookRuntime.targetPackage == com.ciallo.hyperbackground.hook.targets.clock.ClockAlarmPanel.PACKAGE)
             com.ciallo.hyperbackground.hook.targets.clock.ClockAlarmPanel.refresh()
@@ -106,6 +107,7 @@ internal object DynamicCardBackgroundHook {
         preferences?.unregisterOnSharedPreferenceChangeListener(preferenceListener)
         preferences = prefs
         palette = initialPalette ?: DynamicMaterialPalette.read(prefs)
+        if (HookRuntime.targetPackage == "com.android.contacts") com.ciallo.hyperbackground.hook.targets.contacts.BusinessHallTabs.refresh()
         prefs.registerOnSharedPreferenceChangeListener(preferenceListener)
         CustomCardMaterials.refresh()
         if (!groupHooks) {
@@ -139,6 +141,7 @@ internal object DynamicCardBackgroundHook {
         preferences = null
         handler.removeCallbacksAndMessages(null)
         palette = DynamicMaterialPalette()
+        if (HookRuntime.targetPackage == "com.android.contacts") com.ciallo.hyperbackground.hook.targets.contacts.BusinessHallTabs.disable()
         listOf<() -> Unit>(
             CardTouchGlow::clear,
             com.ciallo.hyperbackground.hook.materials.liquid.LiquidTouchObserver::clear,

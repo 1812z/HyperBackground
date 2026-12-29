@@ -138,7 +138,7 @@ internal fun adaptContactsPinnedHeader(header: View) {
 // 不透明中性色底色，避免等全局布局/绘制前扫描的延迟白块。只处理联系人 content 子树内、且非
 // 拨号盘背景板的 view；它由独立的拨号盘控制器管理，不参与列表背景透明化。
 internal fun onViewBackgroundChanged(view: View?) {
-    if (view == null || view.getAdditionalInstanceField(DialpadBackdropView.OWNED_VIEW_FIELD) == true) return
+    if (view == null || BusinessHallTabs.owns(view) || view.getAdditionalInstanceField(DialpadBackdropView.OWNED_VIEW_FIELD) == true) return
     try {
         if (!HookRuntime.preferences().getBoolean(BackgroundContract.CONTACTS_SURFACE_ADAPT, true)) return
         val activity = findActivity(view.context) ?: return

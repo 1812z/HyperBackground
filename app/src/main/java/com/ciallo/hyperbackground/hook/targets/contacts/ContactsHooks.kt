@@ -23,6 +23,7 @@ internal object ContactsHooks {
     fun install(classLoader: ClassLoader) {
         hookContactsActivity(classLoader)
         hookDialpadLayout(classLoader)
+        BusinessHallTabs.install(classLoader)
         ViewBackgroundChanges.install(::onViewBackgroundChanged)
         hookContactsPinnedHeaders(classLoader)
     }

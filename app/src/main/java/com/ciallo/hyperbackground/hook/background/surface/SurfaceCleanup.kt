@@ -39,6 +39,7 @@ internal fun adaptOpaqueSurfaces(view: View?, enabled: Boolean, contentRoot: Vie
     if (view == null || view === skip ||
         view.getAdditionalInstanceField(DialpadBackdropView.OWNED_VIEW_FIELD) == true ||
         isTransientPopup(view)) return
+    if (com.ciallo.hyperbackground.hook.targets.contacts.BusinessHallTabs.owns(view)) return
     if (view !== contentRoot && !com.ciallo.hyperbackground.hook.targets.messaging.MmsVerificationCards.owns(view)) {
         try {
             if (enabled) {

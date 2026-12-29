@@ -82,6 +82,7 @@ class HookEntry : XposedModule() {
             TextColorOverride.installIfEnabled()
         }
         StartupTiming.measure("target_hooks") {
+            com.ciallo.hyperbackground.hook.background.layer.FragmentPageFills.install(packageName, classLoader)
             when (packageName) {
                 BackgroundContract.PACKAGE_SETTINGS -> SettingsHooks.install(classLoader)
                 BackgroundContract.PACKAGE_CONTACTS -> ContactsHooks.install(classLoader)

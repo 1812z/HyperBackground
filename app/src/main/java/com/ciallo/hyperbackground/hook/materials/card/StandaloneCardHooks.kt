@@ -446,6 +446,7 @@ internal object StandaloneCardHooks {
     }
 
     private fun standaloneTarget(view: View): String? {
+        if (HookRuntime.targetPackage == "com.android.contacts" && com.ciallo.hyperbackground.hook.targets.contacts.BusinessHallTabs.owns(view)) return null
         if (targetAdapter?.ownsDescendant(view) == true) return null
         if (HookRuntime.targetPackage == "com.android.mms" && com.ciallo.hyperbackground.hook.targets.messaging.MmsVerificationCards.owns(view)) return null
         if (com.ciallo.hyperbackground.hook.targets.filemanager.FileBrowseMaterials.owns(view)) return null

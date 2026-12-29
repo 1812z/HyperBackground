@@ -45,8 +45,13 @@ internal class LayerSession(val media: BackgroundMediaView) {
     private var lastRescanAt = 0L
     private val sampledColors = IdentityHashMap<Drawable.ConstantState, Int>()
 
+    // MIUIX adds child fragments above the live tab. Their window fill is the
+    // boundary between pages, including during the slide-in and pop transitions.
+    private val fileOverlay = if (media.context.packageName == "com.android.fileexplorer")
+        com.ciallo.hyperbackground.hook.targets.filemanager.FilePageBoundary(media) else null
+
     fun clear(view: View?) {
-        if (view == null || view === media) return
+        if (view == null || view === media || fileOverlay?.contains(view) == true) return
         if (!clearedViews.contains(view)) {
             clearedViews.add(view)
             originalBackgrounds.add(view.background)
@@ -73,6 +78,10 @@ internal class LayerSession(val media: BackgroundMediaView) {
     fun refresh(activity: Activity, home: Boolean) {
         val root = observedRoot
         if (home || root == null) return
+        if (activity.packageName == BackgroundContract.PACKAGE_SECURITY_CENTER) {
+            if (layoutCleanupAllowedFor(activity.packageName)) FragmentPageFills.onReady(activity, this)
+            else restoreFragmentFills()
+        }
         if (activity.packageName == BackgroundContract.PACKAGE_SETTINGS ||
             activity.packageName == BackgroundContract.PACKAGE_CALENDAR ||
             com.ciallo.hyperbackground.hook.targets.remote.RemotePanelMaterials.isPanelActivity(activity) ||
@@ -126,7 +135,24 @@ internal class LayerSession(val media: BackgroundMediaView) {
 
     private var pageCleanup: (() -> Unit)? = null
 
+    // A single activity can create and destroy many secondary fragment trees.
+    private var fragmentFills: java.util.WeakHashMap<View, Int>? = null
+
+    fun clearFragmentFill(view: View, native: ColorDrawable) {
+        val fills = fragmentFills ?: java.util.WeakHashMap<View, Int>().also { fragmentFills = it }
+        fills[view] = native.color
+        view.background = null
+    }
+
+    private fun restoreFragmentFills() {
+        fragmentFills?.forEach { (view, color) ->
+            if (view.background == null) view.setBackgroundColor(color)
+        }
+        fragmentFills = null
+    }
+
     fun restore() {
+        restoreFragmentFills()
         pageCleanup?.invoke()
         pageCleanup = null
         for (i in clearedImages.indices) {
@@ -183,7 +209,7 @@ internal class LayerSession(val media: BackgroundMediaView) {
     }
 
     private fun clearActionBarSurfaces(activity: Activity, view: View?, depth: Int) {
-        if (view == null || view === media || depth > 8) return
+        if (view == null || view === media || depth > 8 || fileOverlay?.isPageRoot(view) == true) return
         val idName = resourceEntryName(activity, view)
         val cls = view.javaClass.name.lowercase()
 
@@ -243,7 +269,7 @@ internal class LayerSession(val media: BackgroundMediaView) {
             if (idName == "message_list" || idName == "message_list_animator" ||
                 idName == "bottom_panel") return
         }
-        if (view.visibility != View.VISIBLE) return
+        if (view.visibility != View.VISIBLE || fileOverlay?.isPageRoot(view) == true) return
         if (view is ImageView && isPageImage(activity, view, root)) clearPageImage(view)
         if (isPageSurface(activity, view, root, depth)) clear(view)
         if (view is ViewGroup) {
