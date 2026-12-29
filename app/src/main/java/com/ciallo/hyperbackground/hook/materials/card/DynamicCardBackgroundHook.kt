@@ -20,6 +20,7 @@ import com.ciallo.hyperbackground.appearance.KEY_COMPONENT_POPUP
 import com.ciallo.hyperbackground.appearance.KEY_COMPONENT_BOTTOM_SHEET
 import com.ciallo.hyperbackground.appearance.KEY_COMPONENT_FLOATING_NAV_BAR
 import com.ciallo.hyperbackground.appearance.KEY_COMPONENT_STANDALONE_CARD
+import com.ciallo.hyperbackground.appearance.KEY_COMPONENT_MIUIX_COMPOSE
 import com.ciallo.hyperbackground.appearance.KEY_CUSTOM_CARD_ENABLED
 import com.ciallo.hyperbackground.appearance.KEY_DARK_CARD_BLUR
 import com.ciallo.hyperbackground.appearance.KEY_DARK_CARD_COLOR
@@ -48,7 +49,7 @@ internal object DynamicCardBackgroundHook {
         com.ciallo.hyperbackground.appearance.KEY_LIGHT_LIQUID, com.ciallo.hyperbackground.appearance.KEY_DARK_LIQUID,
         KEY_LIGHT_SOFT_GLASS, KEY_DARK_SOFT_GLASS, KEY_CARD_DARK_FOLLOWS_LIGHT,
         com.ciallo.hyperbackground.appearance.KEY_PRESERVE_CARD_ACCENT,
-        KEY_COMPONENT_GROUP_CARD, KEY_COMPONENT_STANDALONE_CARD, KEY_COMPONENT_POPUP, KEY_COMPONENT_BOTTOM_SHEET, KEY_COMPONENT_FLOATING_NAV_BAR,
+        KEY_COMPONENT_GROUP_CARD, KEY_COMPONENT_STANDALONE_CARD, KEY_COMPONENT_MIUIX_COMPOSE, KEY_COMPONENT_POPUP, KEY_COMPONENT_BOTTOM_SHEET, KEY_COMPONENT_FLOATING_NAV_BAR,
         KEY_APP_SCOPE_DISABLED, KEY_APP_COMPONENT_DISABLED,
     )
     private val handler by lazy { Handler(Looper.getMainLooper()) }
@@ -58,6 +59,7 @@ internal object DynamicCardBackgroundHook {
     val routingAvailable: Boolean get() = GroupCardHooks.routingAvailable
 
     private val refresh = Runnable {
+        com.ciallo.hyperbackground.hook.materials.compose.ComposeLiquidWindow.invalidateAppearance()
         if (!MaterialHookDomains.card.isActive) return@Runnable
         com.ciallo.hyperbackground.hook.materials.bar.FloatingNavMaterial.refresh()
         GroupCardHooks.refresh()

@@ -384,6 +384,8 @@
     <string name="component_scope_types_title">组件类型</string>
     <string name="component_group_card">分组卡片</string>
     <string name="component_group_card_summary">设置、安全中心等页面的 RecyclerView 分组装饰器卡片</string>
+    <string name="component_miuix_compose">MIUIX适配</string>
+    <string name="component_miuix_compose_summary">适配非预设第三方应用的开源 MIUIX 组件</string>
     <string name="component_standalone_card">独立卡片</string>
     <string name="component_standalone_card_summary">自带圆角卡面的视图，例如省电与电池卡片</string>
     <string name="component_popup">弹窗</string>

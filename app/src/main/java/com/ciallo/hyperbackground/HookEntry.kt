@@ -21,6 +21,7 @@ import android.util.Log
 import androidx.annotation.RequiresApi
 import com.ciallo.hyperbackground.hook.lifecycle.FrameworkLifecycleHooks
 import com.ciallo.hyperbackground.hook.materials.MaterialHookInstaller
+import com.ciallo.hyperbackground.appearance.MiuixComposeScopePolicy
 import com.ciallo.hyperbackground.hook.targets.calendar.CalendarHooks
 import com.ciallo.hyperbackground.hook.targets.contacts.ContactsHooks
 import com.ciallo.hyperbackground.hook.targets.messaging.MessagingHooks
@@ -71,11 +72,13 @@ class HookEntry : XposedModule() {
             Log.INFO, "HyperBackground",
             "Injected package=${param.packageName} version=${BuildConfig.VERSION_NAME}",
         )
-        installHooks(param.packageName, param.defaultClassLoader)
+        val allowMiuixCompose = MiuixComposeScopePolicy.allows(param.packageName,
+            MiuixComposeScopePolicy.isSystem(param.applicationInfo.flags))
+        installHooks(param.packageName, param.defaultClassLoader, allowMiuixCompose)
         StartupTiming.finish("package_hooks", began)
     }
 
-    private fun installHooks(packageName: String?, classLoader: ClassLoader) {
+    private fun installHooks(packageName: String?, classLoader: ClassLoader, allowMiuixCompose: Boolean) {
         StartupTiming.measure("lifecycle_hooks") { FrameworkLifecycleHooks.install(packageName, classLoader) }
         StartupTiming.measure("appearance_hooks") {
             SettingsThemeOverride.install(packageName)
@@ -90,6 +93,6 @@ class HookEntry : XposedModule() {
                 BackgroundContract.PACKAGE_MMS -> MessagingHooks.install(classLoader)
             }
         }
-        StartupTiming.measure("material_domain_install") { materials.install(classLoader) }
+        StartupTiming.measure("material_domain_install") { materials.install(classLoader, allowMiuixCompose) }
     }
 }

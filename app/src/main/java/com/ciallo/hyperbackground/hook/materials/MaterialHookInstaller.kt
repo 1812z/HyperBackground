@@ -25,10 +25,11 @@ import com.ciallo.hyperbackground.hook.runtime.HookRuntime
 
 /** Core configuration stays resident; install only selected high-frequency material families. */
 internal class MaterialHookInstaller {
+    private val composeCards = MaterialHookDomain()
     private val main by lazy { Handler(Looper.getMainLooper()) }
     private var listener: SharedPreferences.OnSharedPreferenceChangeListener? = null
 
-    fun install(classLoader: ClassLoader) {
+    fun install(classLoader: ClassLoader, allowMiuixCompose: Boolean) {
         if (listener != null) return
         val prefs = HookRuntime.preferences()
         val appearance = HookRuntime.remotePreferences(SETTINGS_APPEARANCE_PREFERENCES) ?: prefs
@@ -91,6 +92,10 @@ internal class MaterialHookInstaller {
                 }
                 finally { DynamicCardBackgroundHook.clearForDisable() }
             })
+            val compose = com.ciallo.hyperbackground.hook.materials.compose.MiuixComposeCards
+            reconcileDomain(composeCards, allowMiuixCompose && policy.card && compose.enabled(palette, packageName), {
+                compose.install(classLoader, composeCards, packageName)
+            }, compose::release)
             reconcileDomain(MaterialHookDomains.top, policy.top,
                 { DynamicActionBarHook.install(HookRuntime.module(), classLoader, palette) },
                 DynamicActionBarHook::clearForDisable)
@@ -99,6 +104,7 @@ internal class MaterialHookInstaller {
                 DynamicBottomGradientHook::clearForDisable)
         }
         val gatingKeys = setOf(
+            com.ciallo.hyperbackground.appearance.KEY_COMPONENT_MIUIX_COMPOSE,
             KEY_CUSTOM_CARD_ENABLED, KEY_CARD_BACKGROUND_MODE, KEY_DARK_CARD_BACKGROUND_MODE, KEY_CARD_DARK_FOLLOWS_LIGHT, KEY_COMPONENT_TOP_BAR_BUTTON, KEY_COMPONENT_BOTTOM_SHEET,
             KEY_APP_SCOPE_DISABLED, KEY_APP_COMPONENT_DISABLED,
             BackgroundContract.UI_TOP_CLEAR_ENABLED, BackgroundContract.UI_TOP_BLUR_ENABLED,

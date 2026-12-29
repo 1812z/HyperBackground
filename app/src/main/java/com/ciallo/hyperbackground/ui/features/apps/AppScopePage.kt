@@ -3,7 +3,6 @@ package com.ciallo.hyperbackground.ui.features.apps
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import android.content.Context
-import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -51,6 +50,7 @@ import androidx.core.graphics.drawable.toBitmap
 import com.ciallo.hyperbackground.HyperBackgroundApp
 import com.ciallo.hyperbackground.R
 import com.ciallo.hyperbackground.appearance.withAppScopeEnabled
+import com.ciallo.hyperbackground.appearance.MiuixComposeScopePolicy
 import com.ciallo.hyperbackground.ui.MainActivity
 import com.ciallo.hyperbackground.ui.features.FeatureList
 import com.ciallo.hyperbackground.ui.components.SectionTitle
@@ -273,7 +273,7 @@ internal fun loadScopedApps(context: Context, packages: List<String>): List<Scop
             ScopedApp(
                 packageName = packageName,
                 isSystem = info?.let {
-                    (it.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0
+                    MiuixComposeScopePolicy.isSystem(it.flags)
                 },
                 label = info
                     ?.let { runCatching { manager.getApplicationLabel(it).toString() }.getOrNull() }

@@ -32,6 +32,7 @@ import com.ciallo.hyperbackground.appearance.KEY_COMPONENT_BOTTOM_SHEET
 import com.ciallo.hyperbackground.appearance.KEY_COMPONENT_SEARCH
 import com.ciallo.hyperbackground.appearance.KEY_PRESERVE_CARD_ACCENT
 import com.ciallo.hyperbackground.appearance.KEY_COMPONENT_STANDALONE_CARD
+import com.ciallo.hyperbackground.appearance.KEY_COMPONENT_MIUIX_COMPOSE
 import com.ciallo.hyperbackground.appearance.KEY_COMPONENT_TOP_BAR_BUTTON
 import com.ciallo.hyperbackground.appearance.KEY_CUSTOM_CARD_ENABLED
 import com.ciallo.hyperbackground.appearance.KEY_DARK_CARD_BLUR
@@ -63,6 +64,7 @@ internal data class DynamicMaterialPalette(
     val groupCard: Boolean = true,
     val preserveCardAccent: Boolean = true,
     val standaloneCard: Boolean = true,
+    val miuixCompose: Boolean = false,
     val popup: Boolean = true,
     val bottomSheet: Boolean = true,
     val search: Boolean = true,
@@ -124,6 +126,7 @@ internal data class DynamicMaterialPalette(
     private fun componentSwitch(component: String): Boolean = when (component) {
         ComponentKeys.GROUP_CARD -> groupCard
         ComponentKeys.STANDALONE_CARD -> standaloneCard
+        ComponentKeys.MIUIX_COMPOSE -> miuixCompose
         ComponentKeys.POPUP -> popup
         ComponentKeys.BOTTOM_SHEET -> bottomSheet
         ComponentKeys.SEARCH -> search
@@ -156,6 +159,7 @@ internal data class DynamicMaterialPalette(
                 groupCard = values[KEY_COMPONENT_GROUP_CARD] as? Boolean ?: true,
                 preserveCardAccent = values[KEY_PRESERVE_CARD_ACCENT] as? Boolean ?: true,
                 standaloneCard = values[KEY_COMPONENT_STANDALONE_CARD] as? Boolean ?: true,
+                miuixCompose = values[KEY_COMPONENT_MIUIX_COMPOSE] as? Boolean ?: false,
                 popup = values[KEY_COMPONENT_POPUP] as? Boolean ?: true,
                 bottomSheet = values[KEY_COMPONENT_BOTTOM_SHEET] as? Boolean ?: values[KEY_COMPONENT_POPUP] as? Boolean ?: true,
                 search = values[KEY_COMPONENT_SEARCH] as? Boolean ?: true,

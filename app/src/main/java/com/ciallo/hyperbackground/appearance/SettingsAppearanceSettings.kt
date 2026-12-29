@@ -64,6 +64,7 @@ internal const val KEY_CARD_DARK_FOLLOWS_LIGHT = "card_dark_follows_light"
 internal const val KEY_COMPONENT_GROUP_CARD = "component_group_card"
 internal const val KEY_PRESERVE_CARD_ACCENT = "component_preserve_card_accent"
 internal const val KEY_COMPONENT_STANDALONE_CARD = "component_standalone_card"
+internal const val KEY_COMPONENT_MIUIX_COMPOSE = "component_miuix_compose"
 internal const val KEY_COMPONENT_POPUP = "component_popup"
 internal const val KEY_COMPONENT_BOTTOM_SHEET = "component_bottom_sheet"
 internal const val KEY_COMPONENT_SEARCH = "component_search"
@@ -197,6 +198,7 @@ data class SettingsAppearanceSettings(
     val componentGroupCard: Boolean = true,
     val preserveCardAccent: Boolean = true,
     val componentStandaloneCard: Boolean = true,
+    val componentMiuixCompose: Boolean = false,
     val componentPopup: Boolean = true,
     val componentBottomSheet: Boolean = true,
     val componentSearch: Boolean = true,
@@ -365,6 +367,7 @@ internal fun SharedPreferences.toSettingsAppearance() = SettingsAppearanceSettin
     componentGroupCard = getBoolean(KEY_COMPONENT_GROUP_CARD, true),
     preserveCardAccent = getBoolean(KEY_PRESERVE_CARD_ACCENT, true),
     componentStandaloneCard = getBoolean(KEY_COMPONENT_STANDALONE_CARD, true),
+    componentMiuixCompose = getBoolean(KEY_COMPONENT_MIUIX_COMPOSE, false),
     componentPopup = getBoolean(KEY_COMPONENT_POPUP, true),
     componentBottomSheet = getBoolean(KEY_COMPONENT_BOTTOM_SHEET,getBoolean(KEY_COMPONENT_POPUP,true)),
     componentSearch = getBoolean(KEY_COMPONENT_SEARCH, true),
@@ -549,6 +552,7 @@ private fun SharedPreferences.writeSettingsAppearance(value: SettingsAppearanceS
         .putBoolean(KEY_COMPONENT_GROUP_CARD, value.componentGroupCard)
         .putBoolean(KEY_PRESERVE_CARD_ACCENT, value.preserveCardAccent)
         .putBoolean(KEY_COMPONENT_STANDALONE_CARD, value.componentStandaloneCard)
+        .putBoolean(KEY_COMPONENT_MIUIX_COMPOSE, value.componentMiuixCompose)
         .putBoolean(KEY_COMPONENT_POPUP, value.componentPopup)
         .putBoolean(KEY_COMPONENT_BOTTOM_SHEET, value.componentBottomSheet)
         .putBoolean(KEY_COMPONENT_SEARCH, value.componentSearch)
@@ -647,6 +651,7 @@ fun SettingsAppearanceSettings.withAppScopeEnabled(packageName: String, enabled:
 fun SettingsAppearanceSettings.componentEnabled(component: String): Boolean = when (component) {
     ComponentKeys.GROUP_CARD -> componentGroupCard
     ComponentKeys.STANDALONE_CARD -> componentStandaloneCard
+    ComponentKeys.MIUIX_COMPOSE -> componentMiuixCompose
     ComponentKeys.POPUP -> componentPopup
     ComponentKeys.BOTTOM_SHEET -> componentBottomSheet
     ComponentKeys.SEARCH -> componentSearch

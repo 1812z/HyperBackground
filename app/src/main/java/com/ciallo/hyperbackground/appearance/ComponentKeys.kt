@@ -15,6 +15,7 @@ package com.ciallo.hyperbackground.appearance
 object ComponentKeys {
     const val GROUP_CARD = "group_card"
     const val STANDALONE_CARD = "standalone_card"
+    const val MIUIX_COMPOSE = "miuix_compose"
     const val POPUP = "popup"
     const val BOTTOM_SHEET = "bottom_sheet"
     const val SEARCH = "search"
@@ -33,6 +34,7 @@ object ComponentKeys {
     val ALL = listOf(
         GROUP_CARD,
         STANDALONE_CARD,
+        MIUIX_COMPOSE,
         POPUP,
         BOTTOM_SHEET,
         SEARCH,

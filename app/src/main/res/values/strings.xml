@@ -392,6 +392,8 @@
     <string name="component_scope_types_title">Component types</string>
     <string name="component_group_card">Group cards</string>
     <string name="component_group_card_summary">RecyclerView group decorations in Settings, Security Center and other pages</string>
+    <string name="component_miuix_compose">MIUIX adaptation</string>
+    <string name="component_miuix_compose_summary">Adapt open-source MIUIX components in non-preset third-party apps</string>
     <string name="component_standalone_card">Standalone cards</string>
     <string name="component_standalone_card_summary">Views that draw their own rounded surface, e.g. battery cards</string>
     <string name="component_popup">Popups</string>

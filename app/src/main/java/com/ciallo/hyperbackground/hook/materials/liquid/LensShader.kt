@@ -73,6 +73,12 @@ internal const val LENS_SHADER = LENS_INPUTS + LENS_BODY + """
 """
 
 
+// Compose over an opaque page needs the exact same source at the optical centre.
+internal const val LENS_FULL_BACKDROP_SHADER = LENS_INPUTS + LENS_BODY + """
+    return wallpaper.eval(p + off);
+}
+"""
+
 // Centre + twelve antithetic pairs: a bounded, approximately Gaussian disc in host pixels.
 // Sample only the module wallpaper, before the native card path/tint/highlight and host text.
 private const val WALLPAPER_BLUR = """

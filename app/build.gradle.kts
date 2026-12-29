@@ -37,6 +37,12 @@ android {
         versionCode = 2026122902
         versionName = "2.0.2"
 
+        // Keep the runtime/UI preset exclusion tied to the actual LSPosed scope manifest.
+        val declaredScopes = providers.fileContents(layout.projectDirectory.file("src/main/resources/META-INF/xposed/scope.list"))
+            .asText.get().lineSequence().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
+            .distinct().joinToString(",")
+        buildConfigField("String", "DECLARED_SCOPE_PACKAGES", "\"$declaredScopes\"")
+
     }
 
     androidResources { localeFilters += listOf("en", "zh-rCN") }

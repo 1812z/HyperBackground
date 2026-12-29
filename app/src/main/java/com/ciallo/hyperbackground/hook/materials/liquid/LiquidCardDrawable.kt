@@ -22,6 +22,13 @@ internal class LiquidCardDrawable(
     private var cornerPx: Float,
     private val ownerDomain: MaterialHookDomain = MaterialHookDomains.card,
     private val allowHostOverlay: Boolean = false,
+    // Compose owns its draw modifier; a shared AndroidComposeView must not retain every card.
+    private val observeHost: Boolean = true,
+    private val composeWallpaper: Bitmap? = null,
+    private val wallpaperBrightness: Float = 1f,
+    // Compose page surfaces can remain opaque even though the registered wallpaper
+    // is safely behind them. Only that route opts into a full centre sample.
+    private val fullBackdrop: Boolean = false,
 ) : Drawable(), DynamicGroupMaterial, View.OnAttachStateChangeListener {
     private var owner = WeakReference(host)
     private var source: WeakReference<ImageView>? = null
@@ -59,8 +66,10 @@ internal class LiquidCardDrawable(
     }
 
     init {
-        host.addOnAttachStateChangeListener(this)
-        if (host.isAttachedToWindow) onViewAttachedToWindow(host)
+        if (observeHost) {
+            host.addOnAttachStateChangeListener(this)
+            if (host.isAttachedToWindow) onViewAttachedToWindow(host)
+        }
     }
 
     private fun schedule() { owner.get()?.let { it.removeCallbacks(frame); it.postOnAnimation(frame) } }
@@ -207,7 +216,7 @@ internal class LiquidCardDrawable(
     }
     private fun drawSurface(canvas: Canvas, rect: RectF, path: Path, topRadius: Float, bottomRadius: Float) {
         if (disposed || rect.isEmpty || !ownerDomain.isCurrent(generation)) return
-        if (!failed && params.needsBackdrop &&
+        if (!failed && (params.needsBackdrop || fullBackdrop) &&
             Build.VERSION.SDK_INT >= 33 && canvas.isHardwareAccelerated) {
             drawRefraction(canvas, rect, path, topRadius, bottomRadius)
         }
@@ -240,25 +249,44 @@ internal class LiquidCardDrawable(
 
     private fun drawRefraction(canvas: Canvas, rect: RectF, path: Path, topRadius: Float, bottomRadius: Float) {
         val v = owner.get() ?: return
-        val image = source?.get()?.takeIf { LiquidBackdrops.isSourceFor(v, it, allowHostOverlay) }
-            ?: LiquidBackdrops.source(v, allowHostOverlay)?.also { source = WeakReference(it) } ?: return
-        val drawable = image.drawable as? BitmapDrawable ?: return
-        if (!mapping.update(image, v, drawable, allowHostOverlay)) return
-        if (!touchAttempted && ownerDomain === MaterialHookDomains.card && params.touchEnabled) {
+        val sample = composeWallpaper
+        val texture = if (sample != null && !sample.isRecycled && v.width > 0 && v.height > 0) {
+            // The caller supplies the actual full-window wallpaper, never app content.
+            val scale = maxOf(v.width.toFloat() / sample.width, v.height.toFloat() / sample.height)
+            mapping.local.setScale(scale, scale)
+            mapping.local.postTranslate((v.width - sample.width * scale) / 2f, (v.height - sample.height * scale) / 2f)
+            mapping.viewport.set(0f, 0f, v.width.toFloat(), v.height.toFloat())
+            if (wallpaperBrightness < 1f && paint.colorFilter == null) {
+                val factor = wallpaperBrightness.coerceIn(0f, 1f)
+                paint.colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setScale(factor, factor, factor, 1f) })
+            }
+            sample
+        } else {
+            val image = source?.get()?.takeIf { LiquidBackdrops.isSourceFor(v, it, allowHostOverlay) }
+                ?: LiquidBackdrops.source(v, allowHostOverlay)?.also { source = WeakReference(it) } ?: return
+            val drawable = image.drawable as? BitmapDrawable ?: return
+            if (!mapping.update(image, v, drawable, allowHostOverlay)) return
+            drawable.bitmap
+        }
+        if (observeHost && !touchAttempted && ownerDomain === MaterialHookDomains.card && params.touchEnabled) {
             touchAttempted = true
             eventSource = LiquidTouchObserver.bind(v, this)
         }
         val amp = if (params.touchEnabled && rect.contains(press.x, press.y)) press.amplitude(SystemClock.uptimeMillis()) else 0f
-        if (params.blurRadiusDp == 0 && params.refractionStrength == 0 && amp == 0f) { recording.clear(); return }
+        if (!fullBackdrop && params.blurRadiusDp == 0 && params.refractionStrength == 0 && amp == 0f) { recording.clear(); return }
         try {
-            val program = shader ?: RuntimeShader(if (params.blurRadiusDp == 0) LENS_SHADER else BLURRED_LENS_SHADER).also {
+            val program = shader ?: RuntimeShader(when {
+                params.blurRadiusDp > 0 -> BLURRED_LENS_SHADER
+                fullBackdrop -> LENS_FULL_BACKDROP_SHADER
+                else -> LENS_SHADER
+            }).also {
                 if (params.blurRadiusDp > 0) it.setFloatUniform("blurRadius", params.blurRadiusDp * density)
                 shader = it
             }
-            val imagePixels = pixels?.takeIf { bitmap === drawable.bitmap } ?: BitmapShader(drawable.bitmap,
+            val imagePixels = pixels?.takeIf { bitmap === texture } ?: BitmapShader(texture,
                 Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
                     setFilterMode(BitmapShader.FILTER_MODE_LINEAR)
-                }.also { bitmap = drawable.bitmap; pixels = it }
+                }.also { bitmap = texture; pixels = it }
             imagePixels.setLocalMatrix(mapping.local)
             program.setInputShader("wallpaper", imagePixels)
             program.setFloatUniform("box",rect.left,rect.top,rect.right,rect.bottom)

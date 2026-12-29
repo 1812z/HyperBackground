@@ -81,6 +81,15 @@ fun ComponentScopePage(
                         },
                     )
                     PreferenceSwitch(
+                        title = stringResource(R.string.component_miuix_compose),
+                        icon = featureIcon(R.string.component_miuix_compose),
+                        summary = stringResource(R.string.component_miuix_compose_summary),
+                        checked = appearance.componentMiuixCompose,
+                        onCheckedChange = { value ->
+                            activity.updateAppearance { it.copy(componentMiuixCompose = value) }
+                        },
+                    )
+                    PreferenceSwitch(
                         title = stringResource(R.string.component_popup),
                         icon = featureIcon(R.string.component_popup),
                         summary = stringResource(R.string.component_popup_summary),

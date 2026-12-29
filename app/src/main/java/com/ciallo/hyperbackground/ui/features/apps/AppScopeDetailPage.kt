@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import com.ciallo.hyperbackground.background.config.BackgroundContract
 import com.ciallo.hyperbackground.R
 import com.ciallo.hyperbackground.appearance.ComponentKeys
+import com.ciallo.hyperbackground.appearance.MiuixComposeScopePolicy
 import com.ciallo.hyperbackground.appearance.componentEnabled
 import com.ciallo.hyperbackground.appearance.isComponentEnabledFor
 import com.ciallo.hyperbackground.appearance.withAppComponentEnabled
@@ -38,6 +39,8 @@ private val COMPONENT_TEXT = mapOf(
         (R.string.component_group_card to R.string.component_group_card_summary),
     ComponentKeys.STANDALONE_CARD to
         (R.string.component_standalone_card to R.string.component_standalone_card_summary),
+    ComponentKeys.MIUIX_COMPOSE to
+        (R.string.component_miuix_compose to R.string.component_miuix_compose_summary),
     ComponentKeys.POPUP to
         (R.string.component_popup to R.string.component_popup_summary),
     ComponentKeys.BOTTOM_SHEET to
@@ -105,7 +108,11 @@ internal fun AppComponentsPage(
     val appSlot = BackgroundContract.settingsSlotForApp(packageName)
     val revision = activity.revision
     val globalWallpaperReady = remember(appSlot, revision) { activity.config.currentBackgroundFile(appSlot).isFile }
-    val components = ComponentKeys.ALL.filter { appearance.componentEnabled(it) }
+    val app = LocalScopeApps.current.apps?.firstOrNull { it.packageName == packageName }
+    val allowMiuixCompose = MiuixComposeScopePolicy.allows(packageName, app?.isSystem)
+    val components = ComponentKeys.ALL.filter {
+        appearance.componentEnabled(it) && (it != ComponentKeys.MIUIX_COMPOSE || allowMiuixCompose)
+    }
 
     FeatureList(modifier, padding) {
         if (components.isEmpty()) {

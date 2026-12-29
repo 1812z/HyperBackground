@@ -109,6 +109,7 @@ internal class BackgroundMediaView(
 
     fun dispose() {
         com.ciallo.hyperbackground.hook.materials.liquid.LiquidBackdrops.remove(this)
+        com.ciallo.hyperbackground.hook.materials.compose.PageWallpaperSources.remove(this)
         disposed = true
         onReady = null
         onImageDisplayBoundsChanged = null
@@ -172,6 +173,9 @@ internal class BackgroundMediaView(
         }
         applyImageBrightness()
         applyImageScale()
+        if (drawable is android.graphics.drawable.BitmapDrawable) {
+            imageView?.let { com.ciallo.hyperbackground.hook.materials.compose.PageWallpaperSources.publish(this,it,if (source.blurEnabled) source.blurRadius.toFloat() else 0f) }
+        } else com.ciallo.hyperbackground.hook.materials.compose.PageWallpaperSources.remove(this)
         (drawable as? AnimatedImageDrawable)?.let {
             it.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
             if (hostResumed) it.start()

@@ -50,6 +50,7 @@ internal fun featureIcon(@StringRes label: Int): ImageVector = when (label) {
     R.string.device_info_enable -> MiuixIcons.Symbol.Info.imageVector
     R.string.component_group_card -> MiuixIcons.Symbol.GridView.imageVector
     R.string.component_standalone_card -> MiuixIcons.Symbol.Layers.imageVector
+    R.string.component_miuix_compose -> MiuixIcons.Symbol.Layers.imageVector
     R.string.component_popup -> MiuixIcons.Symbol.AddWindow.imageVector
     R.string.component_bottom_sheet -> MiuixIcons.Symbol.DrawerListHandle.imageVector
     R.string.component_floating_bar -> MiuixIcons.Symbol.SmallWindow.imageVector
