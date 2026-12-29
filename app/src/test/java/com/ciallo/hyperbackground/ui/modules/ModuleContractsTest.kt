@@ -6,6 +6,24 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ModuleContractsTest {
+    @Test fun moduleHeaderIconMatchesNativeCenterScaleContract() {
+        // Verified Wi-Fi/Bluetooth Header drawables are 28dp; native CENTER scale
+        // retains intrinsic size, so 40dp overflowed/cropped the 34dp image slot.
+        val module = generateSequence(java.io.File(System.getProperty("user.dir")).canonicalFile) { it.parentFile }
+            .flatMap { sequenceOf(it, java.io.File(it, "app")) }
+            .first { java.io.File(it, "src/main/AndroidManifest.xml").isFile }
+        val resource = java.io.File(module, "src/main/res/drawable/ic_settings_module_root.xml")
+        val doc = javax.xml.parsers.DocumentBuilderFactory.newInstance().apply {
+            isNamespaceAware = true
+        }.newDocumentBuilder().parse(resource)
+        val ns = "http://schemas.android.com/apk/res/android"
+        assertEquals("28dp", doc.documentElement.getAttributeNS(ns, "width"))
+        assertEquals("28dp", doc.documentElement.getAttributeNS(ns, "height"))
+        val paths = doc.getElementsByTagName("path")
+        val glyph = paths.item(paths.length - 1) as org.w3c.dom.Element
+        assertEquals(8, glyph.getAttributeNS(ns, "pathData").count { it == 'M' })
+    }
+
     @Test fun entryLabelRetainsUnicodeAndResetsEmptyToDefault() {
         assertEquals("HyperOS", ModuleEntryConfig.title(null))
         assertEquals("HyperOS", ModuleEntryConfig.title(" \n "))
