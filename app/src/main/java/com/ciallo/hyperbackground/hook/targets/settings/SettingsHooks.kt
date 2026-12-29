@@ -105,12 +105,12 @@ internal object SettingsHooks {
             ) {
                 val a = thisObject!!.callMethod("getActivity")
                 if (!DeviceHookPolicy.background(HookRuntime.preferences())) {
-                    destroyDevice(thisObject)
+                    destroyDevice(thisObject, resumeNative = true)
                     if (a is Activity) leaveDevice(a)
                     DeviceShader.bind(thisObject)
                     return@hookMethod
                 }
-                DeviceShader.release(thisObject)
+                DeviceShader.releaseInherited(thisObject)
                 if (a is Activity) enterDevice(a)
                 applyDevice(thisObject)
             }
@@ -120,12 +120,12 @@ internal object SettingsHooks {
                 val fragment = thisObject ?: return@hookMethod
                 val a = fragment.callMethod("getActivity")
                 if (!DeviceHookPolicy.background(HookRuntime.preferences())) {
-                    destroyDevice(thisObject)
+                    destroyDevice(thisObject, resumeNative = true)
                     if (a is Activity) leaveDevice(a)
                     DeviceShader.bind(thisObject)
                     return@hookMethod
                 }
-                DeviceShader.release(thisObject)
+                DeviceShader.releaseInherited(thisObject)
                 if (a is Activity) enterDevice(a)
                 applyDevice(fragment)
                 if (a is Activity) PageRandomRefreshHook.requestDevice(a, fragment)
