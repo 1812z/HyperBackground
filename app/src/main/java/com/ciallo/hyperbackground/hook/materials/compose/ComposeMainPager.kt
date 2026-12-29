@@ -71,7 +71,7 @@ internal object ComposeMainPager {
     fun install(a:MiuixCardPaintAbi.Abi,backdropType:Class<*>,domain:MaterialHookDomain) {
         val loader=a.paint.declaringClass.classLoader ?: return
         val token=domain.generation
-        VerifiedMethodCache.resolveNames("miuix-main-pager-visual-v2",{domain.isCurrent(token)},
+        VerifiedMethodCache.resolveNames("miuix-main-pager-visual-v3",{domain.isCurrent(token)},
             { names ->
                 if(names.size<3 || names.size>27 || (names.size-3)%3!=0) null else runCatching {
                     fun m(i:Int)=DexMethod(names[i]).getMethodInstance(loader).apply{isAccessible=true}
@@ -162,36 +162,55 @@ internal object ComposeMainPager {
                     !Modifier.isStatic(it.modifiers)&&it.paramCount==count&&it.returnTypeName=="java.lang.Object"
                 }
             val mod=a.paint.returnType.name
-            // These stable visual/Compose anchors distinguish the primary tab host
-            // from arbitrary pagers in secondary pages. No route/state values read.
-            val main=literal("nav_rail_expanded").singleOrNull{
-                Modifier.isStatic(it.modifiers)&&it.returnTypeName=="void"
-            } ?: return null
+            // The Foundation Pager invariant and the already verified Compose
+            // Modifier/Composer/LayerBackdrop types are library-owned anchors.
+            // There may be several unrelated pagers. A stationary root is only
+            // eligible when its 3-arg provider invokes both the exact Pager
+            // wrapper and LayerBackdrop factory, is created by a 2-arg closure,
+            // and its 4-arg child invokes a page composable on the same static
+            // owner as that closure's creator. Ambiguous or inlined graphs
+            // retain independent wallpaper + hostCommit synchronization.
+            val composer=a.paint.parameterTypes.getOrNull(3)?.name ?: return null
+            fun composable(m:MethodData)=Modifier.isStatic(m.modifiers)&&m.returnTypeName=="void"&&
+                m.paramTypeNames.contains(composer)
+            fun closure(m:MethodData,count:Int)=!Modifier.isStatic(m.modifiers)&&
+                m.paramCount==count&&m.returnTypeName=="java.lang.Object"
+            fun creators(m:MethodData)=m.declaredClass?.methods.orEmpty().filter{it.isConstructor}
+                .flatMap{it.callers}.distinctBy{it.descriptor}
             val pager=literal("beyondViewportPageCount should be greater than or equal to 0, you selected ").singleOrNull{
                 Modifier.isStatic(it.modifiers)&&it.paramTypeNames.contains(mod)&&it.returnTypeName=="void"
             } ?: return null
             val wrapper=pager.callers.singleOrNull{
                 Modifier.isStatic(it.modifiers)&&it.paramTypeNames==pager.paramTypeNames&&it.returnTypeName=="void"
             } ?: return null
-            val owners=bodies(main,2).flatMap{bodies(it,3)}.distinctBy{it.descriptor}
-                .filter{m->m.invokes.any{it.descriptor==wrapper.descriptor}}
-            val host=owners.singleOrNull{m->m.invokes.any{it.returnTypeName==mod&&
-                it.paramTypeNames==listOf(mod,backdrop.name)}} ?: return null
-            val factory=host.invokes.singleOrNull{
-                it.returnTypeName==mod&&it.paramTypeNames==listOf(mod,backdrop.name)
-            } ?: return null
-            val page=bodies(host,4).singleOrNull{m->m.invokes.any{
-                it.className==main.className&&it.returnTypeName=="void"&&
-                    it.paramTypeNames.firstOrNull()=="int"
-            }} ?: return null
+            data class RootProof(val host:MethodData,val factory:MethodData,val creator:MethodData,
+                                 val root:MethodData,val page:MethodData)
+            val proof=wrapper.callers.filter{closure(it,3)}.flatMap{host->
+                val factory=host.invokes.distinctBy{it.descriptor}.singleOrNull{
+                    Modifier.isStatic(it.modifiers)&&it.returnTypeName==mod&&
+                        it.paramTypeNames==listOf(mod,backdrop.name)
+                } ?: return@flatMap emptyList()
+                creators(host).filter{closure(it,2)}.flatMap{creator->
+                    creators(creator).filter(::composable).flatMap{root->
+                        bodies(host,4).filter{child->
+                            child.invokes.distinctBy{it.descriptor}.count{target->
+                                composable(target)&&target.className==root.className&&
+                                    target.paramTypeNames.firstOrNull()=="int"
+                            }==1
+                        }.map{page->RootProof(host,factory,creator,root,page)}
+                    }
+                }
+            }.distinctBy{listOf(it.host.descriptor,it.factory.descriptor,it.creator.descriptor,it.root.descriptor,it.page.descriptor)}
+                .singleOrNull() ?: return null
+            val host=proof.host
+            val factory=proof.factory
+            val page=proof.page
             // Actual primary page content can be executed after the 4-argument
             // pager callback returns. Follow its 2-arg child to the static tab
             // composable, static Scaffold container, and exact 3-arg closure
             // whose body invokes the backdrop modifier. The static container
             // is exclusive to that tab and its own generated recomposition.
             data class Candidate(val owner:MethodData,val ctor:MethodData,val callback:MethodData)
-            fun composable(m:MethodData)=Modifier.isStatic(m.modifiers)&&m.returnTypeName=="void"&&
-                m.paramTypeNames.contains(main.paramTypeNames[main.paramCount-2])
             fun callbacks(owner:MethodData)=owner.invokes.filter{it.isConstructor}.flatMap{ctor->
                 ctor.declaredClass?.methods.orEmpty().filter{m->!Modifier.isStatic(m.modifiers)&&
                     m.paramCount==3&&m.returnTypeName=="java.lang.Object"&&m.invokes.any{it.descriptor==factory.descriptor}}
