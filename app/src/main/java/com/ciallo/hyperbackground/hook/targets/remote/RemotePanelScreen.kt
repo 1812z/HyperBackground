@@ -115,7 +115,9 @@ internal class RemotePanelScreen(private val root:ViewGroup, private val header:
         if(view===header || view===grid)return neutralColor(drawable,view)?.let(::neutral)==true
         if(!belongsToGrid(view))return false
         if(view is LinearLayout && drawable is ColorDrawable && neutral(drawable.color))return true
-        if(!commandKey(view) || !view.isEnabled || view.isPressed)return false
+        // Unsupported AC commands (e.g. Gree sleep) share the normal idle fill.
+        // A dedicated disabled state remains visible via the identity check below.
+        if(!commandKey(view) || view.isPressed)return false
         val selector=drawable as? StateListDrawable ?:return false
         val n=selector.stateCount
         if(n !in 2..10 || selector.getStateSet(n-1).isNotEmpty() ||
