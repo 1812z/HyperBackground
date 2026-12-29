@@ -6,6 +6,7 @@ internal object FeatureRoutes {
     const val APP_BACKGROUND = "feature/background-app/"
     fun appBackground(packageName: String) = APP_BACKGROUND + packageName
     const val SETTINGS_APP = "feature/settings-app"
+    const val MODULE_ENTRY = "feature/settings-app/module-entry"
     const val SETTINGS_HOME = "feature/settings-app/background"
     const val CONTACTS_APP = "feature/contacts"
     const val SMS_APP = "feature/messages"

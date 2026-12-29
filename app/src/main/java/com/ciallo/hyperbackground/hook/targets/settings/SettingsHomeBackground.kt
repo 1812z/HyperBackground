@@ -20,6 +20,7 @@ import com.ciallo.hyperbackground.hook.runtime.bridge.setAdditionalInstanceField
 
 internal fun applyHome(activity: Activity?) {
     if (activity == null) return
+    com.ciallo.hyperbackground.hook.targets.settings.home.SettingsHomeGridHook.refresh(activity)
     applyLayer(activity, BackgroundContract.HOME, HOME_SESSION, true)
     applyFontMode(activity)
 }

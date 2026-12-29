@@ -27,7 +27,10 @@ internal object SettingsHooks {
         // 输入文字时会被反复显示，必须单独保持透明以免盖住主页背景。
         SettingsSearchMaskOverride.install(classLoader)
         hookHomeActivity(classLoader)
-        SettingsSurfaceResolver.home(classLoader, ::hookHomeFragment)
+        SettingsSurfaceResolver.home(classLoader) { owner ->
+            hookHomeFragment(owner)
+            com.ciallo.hyperbackground.hook.targets.settings.home.SettingsHomeGridHook.fragment(owner, classLoader)
+        }
         DeviceHookPolicy.whenEnabled(HookRuntime.preferences(), DeviceHookPolicy::needsShaderHooks) {
             SettingsSurfaceResolver.device(classLoader) { owner ->
                 SettingsSurfaceResolver.resolveController(owner, classLoader)
@@ -72,6 +75,8 @@ internal object SettingsHooks {
             ) {
                 val activity = thisObject!!.callMethod("getActivity")
                 if (activity is Activity && activity.javaClass.name == "com.android.settings.MiuiSettings") {
+                    val root = args.getOrNull(0) as? View
+                    if (root != null) com.ciallo.hyperbackground.hook.targets.settings.home.SettingsHomeGridHook.onViewCreated(thisObject!!, root)
                     applyHome(activity)
                 }
             }

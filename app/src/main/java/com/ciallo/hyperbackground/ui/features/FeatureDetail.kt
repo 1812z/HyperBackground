@@ -33,6 +33,7 @@ internal fun FeatureDetail(activity: MainActivity, route: String, open: (String)
     val appPackage = scopedPackage ?: colorPackage ?: wallpaperPackage
     val title = if (componentsPackage != null) stringResource(R.string.app_components) else if (appPackage != null) scopedAppLabel(activity, appPackage) else stringResource(when (route) {
         FeatureRoutes.BACKGROUNDS -> R.string.bg_title
+        FeatureRoutes.MODULE_ENTRY -> R.string.module_entry_title
         FeatureRoutes.SETTINGS_APP -> R.string.nav_settings
         FeatureRoutes.SETTINGS_HOME -> R.string.background_home
         FeatureRoutes.CONTACTS_APP -> R.string.background_contacts
@@ -56,6 +57,7 @@ internal fun FeatureDetail(activity: MainActivity, route: String, open: (String)
                     FeatureLink(R.string.background_home, FeatureRoutes.SETTINGS_HOME, open)
                     FeatureLink(R.string.device_card_title, FeatureRoutes.DEVICE_CARD, open)
                     FeatureLink(R.string.device_info_title, FeatureRoutes.DEVICE_INFO, open)
+                    FeatureLink(R.string.module_entry_title, FeatureRoutes.MODULE_ENTRY, open)
                 } }
             }
             FeatureRoutes.SETTINGS_HOME, FeatureRoutes.CONTACTS_APP, FeatureRoutes.SMS_APP, FeatureRoutes.CALENDAR_APP -> {
@@ -66,9 +68,12 @@ internal fun FeatureDetail(activity: MainActivity, route: String, open: (String)
                     else -> BackgroundContract.MMS
                 }
                 BackgroundDetailPage(activity, padding = padding, slot = slot, revision = activity.revision,
-                    openGlobal = { open(FeatureRoutes.BACKGROUNDS) })
+                    openGlobal = { open(FeatureRoutes.BACKGROUNDS) }, beforeBackground = {
+                        if (route == FeatureRoutes.SETTINGS_HOME) item(key = "home-layout") { SettingsHomeLayoutSection(activity) }
+                    })
             }
             FeatureRoutes.DEVICE_CARD -> DeviceCardPage(activity, padding = padding)
+            FeatureRoutes.MODULE_ENTRY -> com.ciallo.hyperbackground.ui.modules.ModuleEntryPreferences(activity, padding)
             FeatureRoutes.DEVICE_INFO -> DeviceInfoPage(activity, padding = padding)
             FeatureRoutes.TOP, FeatureRoutes.BOTTOM -> GradientPage(activity, padding, top = route == FeatureRoutes.TOP)
             FeatureRoutes.RANDOM -> RandomBackgroundPage(activity, padding = padding)

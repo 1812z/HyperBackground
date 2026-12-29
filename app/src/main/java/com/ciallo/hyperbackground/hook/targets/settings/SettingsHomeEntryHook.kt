@@ -1,5 +1,6 @@
 package com.ciallo.hyperbackground.hook.targets.settings
 
+import com.ciallo.hyperbackground.hook.targets.settings.modules.ModuleDirectoryHeader
 import com.ciallo.hyperbackground.BuildConfig
 import com.ciallo.hyperbackground.background.config.BackgroundContract
 import com.ciallo.hyperbackground.hook.runtime.HookRuntime
@@ -55,12 +56,16 @@ object SettingsHomeEntryHook {
             installIconHook()
             val host = Class.forName(HEADER_HOST_CLASS, false, classLoader)
             SettingsHeaderBinding.install(host, classLoader) { binding ->
+                com.ciallo.hyperbackground.hook.targets.settings.home.SettingsHomeGridHook.headers(binding)
+                com.ciallo.hyperbackground.hook.targets.settings.modules.ModuleEntryNative.install(host, classLoader, binding)
                 hookMethod(binding.update) {
                     val activity = thisObject as? Activity ?: return@hookMethod
                     val headers = args.getOrNull(0) as? MutableList<Any> ?: return@hookMethod
                     if (headers.any { !binding.model.isInstance(it) }) return@hookMethod
                     runCatching { insertEntry(activity, binding, headers) }
                         .onFailure { log("[HyperBackground] settings entry insert failed: $it") }
+                    runCatching { ModuleDirectoryHeader.insert(activity, binding, headers) }
+                        .onFailure { log("[HyperBackground] module directory header unavailable") }
                 }
             }
         } catch (error: Throwable) {
@@ -181,6 +186,10 @@ object SettingsHomeEntryHook {
         }
         overloads.forEach { method ->
             hookMethod(method, before = {
+                if (args.getOrNull(0) == ModuleDirectoryHeader.ICON) {
+                    ModuleDirectoryHeader.icon()?.let { setResult(it) }
+                    return@hookMethod
+                }
                 if (args.getOrNull(0) != FAKE_ICON_RES_ID) return@hookMethod
                 val icon = iconState?.newDrawable()
                     ?: (thisObject as? Resources)?.let { resources ->
